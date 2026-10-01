@@ -5,8 +5,9 @@ account: coherence
 server: shinyapps.io
 hostUrl: https://api.shinyapps.io/v1
 appId: 13652135
-bundleId: 9939065
+bundleId: 12348862
 url: https://coherence.shinyapps.io/fairy/
 version: 1
 asMultiple: FALSE
 asStatic: FALSE
+ignoredFiles: .claude/launch.json
