@@ -5767,16 +5767,16 @@ ui <- shinyUI(fluidPage(
             });
             card.appendChild(dbtn);
             var prow = document.createElement('div'); prow.className = 'fairy-proj-row';
-            prow.innerHTML = '<button type=button class=fairy-proj-btn>Project onto marked parameters</button> <button type=button class=fairy-loo-btn>Which parameters matter?</button>';
+            prow.innerHTML = '<button type=button class=fairy-proj-btn>Project onto highlighted parameters</button> <button type=button class=fairy-loo-btn>How does each parameter matter?</button>';
             prow.querySelector('.fairy-loo-btn').title = 'Leaves each parameter out in turn and shows how much of the largest possible Bayes factor is lost without it';
             prow.querySelector('.fairy-loo-btn').addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault(); hrLoo(card); });
-            prow.querySelector('button').title = 'Unmark the parameters you want to drop (click them in the list on the left), then press: the projection shows what the model still says about the marked ones';
+            prow.querySelector('button').title = 'Deselect the parameters you want to drop (click them in the list on the left), then press: the projection shows what the model still says about the marked ones';
             prow.querySelector('button').addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault(); hrProject(card); });
             card.appendChild(prow);
           }
           h.setAttribute('aria-label', titleOf(card) + ': drag to move, or press Option/Alt and an arrow key');
           var kind = kindOf(titleOf(card)), kl = h.querySelector('.fairy-handle-kind');
-          kl.textContent = kind === 'model' ? '' : (kind === 'items' ? (/[[][0-9]+ labs/.test(titleOf(card)) ? 'replication labs' : (/[[]units /.test(titleOf(card)) ? 'replication units' : 'unpacked items')) : kind);
+          kl.textContent = kind === 'model' ? '' : (kind === 'items' ? (/[[][0-9]+ labs/.test(titleOf(card)) ? 'replication labs' : (/[[]items /.test(titleOf(card)) ? 'replication items' : 'unpacked items')) : kind);
           kl.className = 'fairy-handle-kind fairy-kind-' + kind;
         }
         // click on constraints of a card: they are left out, and the card shows the volume of the reduced model
@@ -5846,7 +5846,7 @@ ui <- shinyUI(fluidPage(
             var mu0 = bar.querySelector('.fairy-hr-moreui'); if (mu0) mu0.remove();
             card.querySelectorAll('tr.fairy-hr-off').forEach(function(r) { r.classList.remove('fairy-hr-off'); });
             clearTimeout(hrTimer[titleOf(card)]);
-            bar.querySelector('.fairy-hr-txt').innerHTML = 'Projecting onto the marked parameters \\u2026';
+            bar.querySelector('.fairy-hr-txt').innerHTML = 'Projecting onto the highlighted parameters \\u2026';
             Shiny.setInputValue('hr_rows', { name: titleOf(card), rows: [], action: 'project', drop: drop, t: Date.now() }, { priority: 'event' });
           });
         }
@@ -6927,7 +6927,7 @@ ui <- shinyUI(fluidPage(
           return [
             S('1 Probabilities', 'Choose how many probabilities your models use and name them. Names may use TeX, for example p_{1}.', function() { return [q1('.def-col--pnames')]; }),
             S('2 Models', 'One row per model. Describe a model with inequalities such as p1 > p2 > p3 and separate statements with a semicolon. The right column shows the model in full.', function() { return [specTd(1) || q1('.def-col--models-card')]; }, { demo: async function(tk) { var t = document.getElementById('textin_relations_1'); if (t && !t.value.trim()) await typeInto(t, 'p1 > p2 > p3', tk); } }),
-            S('3 Replication', 'Repeat the model across labs or across units, for example when not every lab measured every probability. Each window shows a picture of what your choice means.', function() { return [q1('.fairy-repl-group')]; }),
+            S('3 Replication', 'Repeat the model across labs or across items, for example when not every lab measured every probability. Each window shows a picture of what your choice means.', function() { return [q1('.fairy-repl-group')]; }),
             S('4 Go', 'Builds the H-representation of every model and starts the analysis.', function() { return [q1('#go_inline')]; }, { demo: async function(tk) { await moveTo(q1('#go_inline')); } }),
             S('5 Share and save', 'Copy a link or QR code of your input, save it as an Excel file or an R script, or upload a saved input again with the arrow button.', function() { return [q1('.fairy-primary-controls')]; }),
             S('6 Results tabs', 'After Go, tabs appear at the top. H-representation lists the inequalities, V-representation the vertices. Plot Edge Cases and Plot Polytope(s) draw the models, and Parsimony compares volumes and Bayes factors.', function() { return []; }),
@@ -6943,7 +6943,7 @@ ui <- shinyUI(fluidPage(
             S('Number of probabilities', 'Add or remove a probability with the buttons (Ctrl+Alt plus or minus), or type an exact number into the box.', function() { return [q1('#rm_prob'), q1('#add_prob'), q1('#set_prob_count')]; }),
             S('Names of the probabilities', 'The names appear in the model text, the H-representation and the plots. TeX works, for example p_{1}.', function() { return [q1('#textbox_ui_name')]; }),
             S('Replication across labs', 'The same model run in several labs. Tick the probabilities each lab had; a lab without a probability follows the model projected onto the rest. Four ways to relate the labs: joint, substitutable, identical, average.', function() { return [q1('#show_labs_modal')]; }),
-            S('Replication across units', 'Every probability can have its own number of replicates. Replicate k of one probability goes with replicate k of the others; where a probability has fewer replicates, the model is projected onto the rest.', function() { return [q1('#show_reps_modal')]; }),
+            S('Replication across items', 'Every probability can have its own number of replicates. Replicate k of one probability goes with replicate k of the others; where a probability has fewer replicates, the model is projected onto the rest.', function() { return [q1('#show_reps_modal')]; }),
             S('Add or remove a model', 'Every row is analysed as its own model. Shortcuts: Ctrl+Shift plus or minus.', function() { return [q1('#rm_ie'), q1('#add_ie')]; }),
             S('Compact view', 'One line per model, without the column of the complete model. Useful with many models.', function() { return [q1('#compact-toggle')]; }),
             S('A constraint for all models', 'Constraints that hold for every model, for example p1 > p3. They are added to the own constraints of each model.', function() { return [q1('#fairy_shared_toggle')]; }),
@@ -6972,7 +6972,7 @@ ui <- shinyUI(fluidPage(
           function pick(group, v) { return function() { var m = modalOpen(), r = m ? m.querySelector('input[name=' + group + '][value=' + v + ']') : null; if (r) { var l = r.closest('label') || r; return cclick(l); } }; }
           function openW(id) { return async function() { await closeModalPtr(); ensureModel(); return cclick(document.getElementById(id)); }; }
           return [
-            S('Two replication windows', 'In the Models header, next to the group New model from (intersection | mixture). Across labs: several labs run the same model and may lack some probabilities. Across units: every probability has its own number of replicates.', function() { return [q1('.fairy-repl-group')]; }, { pre: async function() { await closeModalPtr(); } }),
+            S('Two replication windows', 'In the Models header, next to the group New model from (intersection | mixture). Across labs: several labs run the same model and may lack some probabilities. Across items: every probability has its own number of replicates.', function() { return [q1('.fairy-repl-group')]; }, { pre: async function() { await closeModalPtr(); } }),
             S('Labs and ticks', 'One row per lab, one column per probability. A tick means the lab has this probability; Number changes the number of labs. A lab without a probability follows the model projected onto the rest: p1 > p2 > p3 without p2 becomes p1 > p3.', mod('#labs_table'), { pre: openW('show_labs_modal'), wait: 1500 }),
             S('joint', 'The model holds in every lab on its own, the labs are independent of each other.', modLabel('labs_type', 'joint'), { pre: pick('labs_type', 'joint'), wait: 600 }),
             S('substitutable', 'The order also holds across labs: the probability of any lab is compared with the probability of any other lab. This restricts the model much more.', modLabel('labs_type', 'substitutable'), { pre: pick('labs_type', 'substitutable'), wait: 600 }),
@@ -6990,7 +6990,7 @@ ui <- shinyUI(fluidPage(
         }
         function combineSteps() {
           function mod(sel) { return function() { var m = modalOpen(); var e = m ? m.querySelector(sel) : null; return [shown(e) ? e : null]; }; }
-          var note = ' Models made by replication (across labs or units) or unpacked across items can only be combined with other such models with the same number of labs, replicates or items.';
+          var note = ' Models made by replication (across labs or items) or unpacked across items can only be combined with other such models with the same number of labs, replicates or items.';
           return [
             S('Intersection model', 'Appears when there are two or more models. Adds a model that must satisfy all constraints of the models you pick, for example to see what remains when two theories hold at once. For this tour a second example model (m2: p1 > p3) is added and removed again at the end.', function() { return [q1('#add_intersection_model')]; }, { pre: async function() { await closeModalPtr(); ensureTwoModels(); }, wait: 1200 }),
             S('Pick the models', 'Tick two or more models. The new row contains all of their constraints together.' + note, mod('#intersection_model_picker'), { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('add_intersection_model')); }, wait: 1300 }),
@@ -8922,7 +8922,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                   actionBttn("show_labs_modal", "labs", icon = icon("flask"), size = "xs", style = "jelly", color = "default")),
                 tags$span(class = "fairy-repl-sep"),
                 tags$span(class = "fairy-tooltip", `data-tooltip` = "Every probability has its own number of replicates",
-                  actionBttn("show_reps_modal", "units", icon = icon("repeat"), size = "xs", style = "jelly", color = "default"))),
+                  actionBttn("show_reps_modal", "items", icon = icon("repeat"), size = "xs", style = "jelly", color = "default"))),
               uiOutput("intersection_mixture_btns_ui", inline = TRUE),
               # Both buttons only make sense with 2+ models (an
               # intersection/mixture of one model is that model) — see
@@ -9322,22 +9322,6 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             row.appendChild(b);
           });
           host.appendChild(row);
-          if (kind === "par") {
-            // the actions that work on the marked parameters stand here, where the marks are made (for every model; in an expanded card: for that card)
-            var act = document.createElement("div"); act.className = "fairy-selact";
-            [["Project onto marked parameters", "Unmark the parameters you want to drop, then press: the projection shows what the model still says about the marked ones", "fairyHrProject"],
-             ["Which parameters matter?", "Leaves each parameter out in turn and shows how much of the largest possible Bayes factor is lost without it", "fairyHrLoo"]].forEach(function(d) {
-              var b = document.createElement("button"); b.type = "button"; b.className = "fairy-proj-btn"; b.textContent = d[0]; b.title = d[1];
-              b.addEventListener("click", function(e) {
-                e.preventDefault();
-                var ov = document.querySelector("#fairy-card-overlay.active #fairy-card-overlay-content .model-card");
-                var cards = ov ? [ov] : [].slice.call(document.querySelectorAll(".fairy-h-cards-wrap .model-card"));
-                cards.forEach(function(c) { if (window[d[2]]) window[d[2]](c); });
-              });
-              act.appendChild(b);
-            });
-            host.appendChild(act);
-          }
         }
         function fairyFillItemChips(host, root) {
           var seen = {};
@@ -9483,10 +9467,10 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           });
           if (ks.length) fairySelectBtns(host, "par", ks);
         }
-        // Project onto marked parameters only makes sense when some, but not all, parameters are marked
+        // Project onto highlighted parameters only makes sense when some, but not all, parameters are highlighted
         function fairyProjState() {
           var tot = document.querySelectorAll("#h_par_chips button[data-par]").length, off = fairyParList().length, marked = Math.max(0, tot - off);
-          var why = !tot ? "" : (marked === tot ? "Every parameter is still marked: unmark the ones you want to drop first." : (marked === 0 ? "No parameter is marked: at least one has to stay." : ""));
+          var why = !tot ? "" : (marked === tot ? "Every parameter is still highlighted: deselect the ones you want to drop first." : (marked === 0 ? "No parameter is highlighted: at least one has to stay." : ""));
           [].forEach.call(document.querySelectorAll(".fairy-selact .fairy-proj-btn, .fairy-proj-row .fairy-proj-btn"), function(b) {
             if (!/^Project onto/.test(b.textContent)) return;
             if (!b.hasAttribute("data-title0")) b.setAttribute("data-title0", b.title || "");
@@ -11610,10 +11594,10 @@ server <- shinyServer(function(input, output, session) {
   items_tag_string <- function(factors, factor_types, param_factors, eps_per_param, labs = NULL) {
     # replication across labs: "3 labs \u00b7 joint (lab 2 without p2; lab 3 without p1, p3)"
     if (!is.null(labs) && identical(labs$kind, "items")) {
-      # replication across units: "units p1\u00d73, p2\u00d75 \u00b7 joint"
+      # replication across items: "items p1\u00d73, p2\u00d75 \u00b7 joint"
       pn <- vapply(names(param_factors), plain_p_name, character(1)); cnt <- as.integer(unlist(labs$counts))
       ev0 <- suppressWarnings(max(c(0, as.numeric(eps_per_param)), na.rm = TRUE))
-      return(paste0("units ", paste0(pn[seq_along(cnt)], "\u00d7", cnt, collapse = ", "), " \u00b7 ", factor_types[1],
+      return(paste0("items ", paste0(pn[seq_along(cnt)], "\u00d7", cnt, collapse = ", "), " \u00b7 ", factor_types[1],
         if (identical(factor_types[1], "identical") && is.finite(ev0) && ev0 > 0) paste0(" \u00b1", as.character(round(ev0, 4))) else ""))
     }
     if (!is.null(labs)) {
@@ -13446,7 +13430,7 @@ server <- shinyServer(function(input, output, session) {
   })
 
 
-  # ---- The window "Replication across units": every probability has its own number of replicates ----
+  # ---- The window "Replication across items": every probability has its own number of replicates ----
   # (replicate k of a probability goes with replicate k of the others; a probability with fewer replicates is missing in the later
   # ones, so this is the labs model with the ticks set by the counts)
   reps_state <- reactiveValues(tok = 0L, p_names = character(), counts = NULL)
@@ -13473,13 +13457,13 @@ server <- shinyServer(function(input, output, session) {
     prefill_eps <- if (!is.null(prefill)) suppressWarnings(max(c(0, as.numeric(unlist(prefill$eps_per_param))), na.rm = TRUE)) else 0
     showModal(modalDialog(
       title = NULL, size = "l", class = "fairy-eq-tol-modal",
-      tags$div(class = "fairy-eq-tol-header", tags$strong(if (!is.null(prefill)) "Edit replication across units" else "Replication across units")),
-      tags$p(class = "fairy-eq-tol-help", "Every probability can have its own number of replicates (units: items, trials, conditions, ...). Replicate k of one probability goes with replicate k of the others; a probability with fewer replicates is missing in the later ones, and there the model is projected onto the rest (p1 > p2 > p3 without p2 becomes p1 > p3). Below is a picture of the model (after Go has run once)."),
+      tags$div(class = "fairy-eq-tol-header", tags$strong(if (!is.null(prefill)) "Edit replication across items" else "Replication across items")),
+      tags$p(class = "fairy-eq-tol-help", "Every probability can have its own number of replicates (items, trials, conditions, ...). Replicate k of one probability goes with replicate k of the others; a probability with fewer replicates is missing in the later ones, and there the model is projected onto the rest (p1 > p2 > p3 without p2 becomes p1 > p3). Below is a picture of the model (after Go has run once)."),
       tags$style(HTML(gsub("#labs_", "#reps_", labs_modal_css, fixed = TRUE))),
       tags$div(class = "row fairy-labs-row",
         column(6,
           tags$div(class = "fairy-labs-card",
-            tags$div(class = "fairy-labs-cap", "Units"),
+            tags$div(class = "fairy-labs-cap", "Items"),
             selectInput("reps_base", "Model", choices = model_choices, selected = prefill$base %||% model_choices[1], width = "100%"),
             uiOutput("reps_table")),
           tags$div(class = "fairy-labs-card",
@@ -13529,7 +13513,7 @@ server <- shinyServer(function(input, output, session) {
     base_m <- input$reps_base
     if (is.null(base_m) || !nzchar(base_m)) { removeModal(); return() }
     pn <- isolate(reps_state$p_names); counts <- reps_counts(); r <- max(counts)
-    if (r < 2L) { fairy_notify("Replication across units", "Give at least one probability two or more replicates.", type = "warning"); return() }
+    if (r < 2L) { fairy_notify("Replication across items", "Give at least one probability two or more replicates.", type = "warning"); return() }
     type <- input$reps_type %||% "substitutable"
     eps_in <- suppressWarnings(as.numeric(input$reps_eps)); if (length(eps_in) == 0 || is.na(eps_in) || eps_in < 0) eps_in <- 0; eps_in <- min(eps_in, 1)
     spec <- list(base = base_m, factors = list(list(name = "replicate", n = r, list = "")), param_factors = setNames(rep(1L, length(pn)), pn),
@@ -15129,11 +15113,11 @@ server <- shinyServer(function(input, output, session) {
     if (length(sel) < 2) return(NULL)
     sigs <- vapply(sel, row_space_sig, character(1))
     if (length(unique(sigs)) == 1) return(NULL)
-    if ("base" %in% sigs) "These models cannot be combined: models made by replication (across labs or units) or unpacked across items have one parameter per lab, replicate or item, so they live in a different space than the ordinary models."
+    if ("base" %in% sigs) "These models cannot be combined: models made by replication (across labs or items) or unpacked across items have one parameter per lab, replicate or item, so they live in a different space than the ordinary models."
     else "These models cannot be combined: they do not have the same number of labs, replicates or items for every parameter."
   }
   items_combine_msg <- paste0(
-    "Models made by replication (across labs or units) or unpacked across items have one parameter per lab, replicate or item, so they live in a different parameter space ",
+    "Models made by replication (across labs or items) or unpacked across items have one parameter per lab, replicate or item, so they live in a different parameter space ",
     "than the other models (and than models with another number of labs, replicates or items). They cannot be combined with those.")
 
   observeEvent(input$add_intersection_model, {
@@ -15153,7 +15137,7 @@ server <- shinyServer(function(input, output, session) {
       tags$p(class = "fairy-combo-help", "Pick two or more models — the new model's Unique Model Specification will be all of their constraints combined."),
       if (any(vapply(seq_len(n), is_h_only_row, logical(1))))
         tags$p(class = "fairy-combo-help", style = "font-style:italic;",
-          "Models made by replication (across labs or units) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
+          "Models made by replication (across labs or items) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
       checkboxGroupInput("intersection_model_picker", NULL,
         choices = setNames(seq_len(n), model_names)),
       uiOutput("combo_warn_int"),
@@ -15773,7 +15757,7 @@ server <- shinyServer(function(input, output, session) {
           okp <- !vapply(hps, is.null, logical(1))
           if (!any(okp)) { send("The projections took too long for this model."); return() }
           full <- hr_reduced_h(h, nontriv, integer(0))
-          head <- "<b>Which parameters matter?</b> Each parameter is left out in turn."
+          head <- "<b>How does each parameter matter?</b> Each parameter is left out in turn."
           hr_volumes_async(paste0("projvol|", nm), c(list(full), hps[okp]), vin = list(v_vertices_for(nm)),
             on_status = function(txt) send(paste0(head, "<br>", txt, skip_for(txt))),
             on_done = function(v, skipped) {
@@ -15801,13 +15785,13 @@ server <- shinyServer(function(input, output, session) {
       cn <- colnames(h)[-(1:2)]
       gidx <- match_par(param_base_name(cn), isolate(probs_reactive$value)[, 2])
       dropcols <- which(gidx %in% drop_par)
-      if (length(dropcols) == 0) { send("Every parameter is still marked. Unmark the ones you want to drop (click them in the list on the left), then press the button again."); return() }
+      if (length(dropcols) == 0) { send("Every parameter is still highlighted. Deselect the ones you want to drop (click them in the list on the left), then press the button again."); return() }
       if (length(dropcols) >= length(cn)) { send("At least one parameter has to stay."); return() }
       kept <- setdiff(seq_along(cn), dropcols)
       kept_tex <- tex_name(cn[kept])
       dropped_tex <- tex_name(cn[dropcols])
       hr_drop(paste0("projvol|", nm))
-      send(paste0("Projecting onto the marked parameters \u2026", " <button type=button class=fairy-hr-skip data-a=skip title=\"Skip the projection\">Skip</button>"))
+      send(paste0("Projecting onto the highlighted parameters \u2026", " <button type=button class=fairy-hr-skip data-a=skip title=\"Skip the projection\">Skip</button>"))
       hr_start(paste0("proj|", nm), hr_proj_file(), list(list(h = h, drop = dropcols)), limit = 60, raw = TRUE,
         on_done = function(res) {
           hp <- res[[1]]
@@ -15964,7 +15948,7 @@ server <- shinyServer(function(input, output, session) {
       tags$p(class = "fairy-combo-help", "Pick two or more models for a mixture."),
       if (any(vapply(seq_len(n), is_h_only_row, logical(1))))
         tags$p(class = "fairy-combo-help", style = "font-style:italic;",
-          "Models made by replication (across labs or units) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
+          "Models made by replication (across labs or items) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
       checkboxGroupInput("mixture_model_picker", NULL,
         choices = setNames(seq_len(n), model_names)),
       uiOutput("combo_warn_mix"),
