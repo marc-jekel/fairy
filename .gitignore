@@ -7,3 +7,7 @@
 .claude
 rsconnect/
 fairy.Rproj
+
+# Supplement: only the PDF is tracked
+supplement/*
+!supplement/Oct_2026_Supplement.pdf
