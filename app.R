@@ -25,6 +25,64 @@ if (!require("shinycssloaders")) install.packages("shinycssloaders")
 library("shinycssloaders")
 if (!require("shinyjs")) install.packages("shinyjs")
 library("shinyjs")
+
+# What follows across a relaxed (approximate) equality in which one side is a single probability (p_i = p_j, p_i = a number, p_i = a sum). In "p1 >= p2 = p3 >= p4" the exact model also says p1 >= p3 and p2 >= p4; replacing
+# "p2 = p3" by |p2 - p3| <= tol would keep only the neighbours. The rule: p2 and p3 are the same quantity, so every inequality of the model (also sums, and the bounds
+# 0 <= p <= 1) in which one of them occurs also holds with the other one in its place. The rule is applied again to the new rows until nothing new appears.
+# Rows that come from exact equalities only are not added (they hold anyway). Equalities of other kinds (averages, sums, a probability equal to a number) are not
+# touched: their tolerance means exactly what it says.
+# left/right/ops: the rows of the exact model ("below": left %*% p <= right, "equal"), relaxed: which rows are relaxed equalities.
+# Returns the rows to add (list(left, right, ops)), or NULL.
+implied_across_relaxed <- function(left, right, ops, relaxed, usable = NULL, max_rows = 1500L) {
+  n <- ncol(left); nr <- nrow(left)
+  if (is.null(n) || is.null(nr) || nr == 0 || !any(relaxed)) return(NULL)
+  qz <- function(x) rcdd::q2d(x) == 0
+  norm_row <- function(l, r) {            # divide by the absolute value of the first non-zero coefficient, so that equal rows look equal
+    nz <- which(!qz(l)); if (length(nz) == 0) return(NULL)
+    c1 <- l[nz[1]]; d <- if (rcdd::q2d(c1) < 0) rcdd::qneg(c1) else c1
+    list(l = rcdd::qdq(l, rep(d, n)), r = rcdd::qdq(r, d))
+  }
+  key_of <- function(l, r) paste(c(l, r), collapse = "|")
+  ops <- as.character(ops); left <- matrix(as.character(left), nr, n); right <- as.character(right)
+  # only equalities between two single probabilities (p_i = p_j) are tools: such two are the same quantity, so everything that holds for one holds for the other.
+  # Other equalities (averages, sums, a probability equal to a number) keep their literal meaning: a tolerance is just a tolerance there.
+  is_same <- function(i) { v <- left[i, ]; sum(v == "1") == 1 && sum(v == "-1") == 1 && all(v %in% c("0", "1", "-1")) && right[i] == "0" }
+  # usable[i]: one side of that equality is a single probability (p = p, p = number, p = sum). For two sums on both sides (averages) nothing is named, so nothing is transferred.
+  is_tool <- function(i) if (is.null(usable)) is_same(i) else isTRUE(usable[i])
+  eqs <- lapply(Filter(is_tool, which(ops == "equal")), function(i) list(a = left[i, ], f = right[i], relaxed = isTRUE(relaxed[i])))
+  if (!any(vapply(eqs, function(e) e$relaxed, logical(1)))) return(NULL)
+  rows <- list(); known <- new.env(hash = TRUE)       # key -> index of the row that carries the flag "derived through a relaxed equality"
+  push <- function(l, r, used, orig) {
+    nm <- norm_row(l, r); if (is.null(nm)) return(invisible(FALSE))
+    k <- key_of(nm$l, nm$r)
+    if (!is.null(known[[k]])) {
+      j <- known[[k]]
+      if (used && !rows[[j]]$used) { rows[[j]]$used <<- TRUE; rows[[length(rows) + 1]] <<- list(l = nm$l, r = nm$r, used = TRUE, orig = rows[[j]]$orig, key = k) }
+      return(invisible(FALSE))
+    }
+    rows[[length(rows) + 1]] <<- list(l = nm$l, r = nm$r, used = used, orig = orig, key = k); known[[k]] <- length(rows); invisible(TRUE)
+  }
+  for (i in which(ops == "below")) push(left[i, ], right[i], FALSE, TRUE)
+  for (v in seq_len(n)) {                  # the bounds 0 <= p <= 1 take part, too
+    u <- rep("0", n); u[v] <- "1"; push(u, "1", FALSE, TRUE)
+    u[v] <- "-1"; push(u, "0", FALSE, TRUE)
+  }
+  i <- 1L
+  while (i <= length(rows) && length(rows) < max_rows) {
+    rw <- rows[[i]]; i <- i + 1L
+    for (e in eqs) for (x in which(!qz(e$a))) {
+      if (qz(rw$l[x])) next
+      lam <- rcdd::qdq(rw$l[x], e$a[x])
+      nl <- rcdd::qmq(rw$l, rcdd::qxq(rep(lam, n), e$a)); nrh <- rcdd::qmq(rw$r, rcdd::qxq(lam, e$f))
+      push(nl, nrh, rw$used || e$relaxed, FALSE)
+    }
+  }
+  keep <- Filter(function(rw) rw$used && !rw$orig, rows)
+  if (length(keep) == 0) return(NULL)
+  seen <- character(); L <- NULL; R <- character()
+  for (rw in keep) { if (rw$key %in% seen) next; seen <- c(seen, rw$key); L <- rbind(L, rw$l); R <- c(R, rw$r) }
+  list(left = L, right = R, ops = rep("below", length(R)))
+}
 if (!require("shinyvalidate")) install.packages("shinyvalidate")
 library("shinyvalidate")
 if (!require("stringr")) install.packages("stringr")
@@ -1323,7 +1381,8 @@ ui <- shinyUI(fluidPage(
         gap: 10px 16px;
         align-items: flex-start;
       }
-      .def-header--pnames .form-group { margin-bottom: 0; }
+      .def-header--pnames .form-group { margin-bottom: 0; width: auto !important; flex: none; }
+      .def-header--pnames > div > div, .def-header--pnames .shiny-input-container { width: auto !important; }
       /* Same jelly/default style as the other add/remove buttons on this
          page, just darkened a bit for contrast against the pnames card's
          own tinted background. */
@@ -1340,6 +1399,13 @@ ui <- shinyUI(fluidPage(
       /* tap targets: at least 24 px (WCAG 2.2), about 40 px on touch screens */
       .fairy-del-model-btn, [id^='copy_model_btn_'], [id^='vrep_toggle_btn_'], #rm_prob, #add_prob, #rm_ie, #add_ie,
       .fairy-compact-toggle-btn, #dm-toggle, .fairy-plot-expand-btn, .fairy-expand-btn, #show_items_modal { min-width: 24px; min-height: 24px; }
+      /* Unpack across items is hidden (replaced by the two replication windows); the button stays in the page, so rows made with it can still be edited and the tour does not break */
+      #show_items_modal { display: none !important; }
+      .fairy-repl-group { display:inline-flex; align-items:center; gap:2px; border:1px solid var(--fairy-border, #d5d9e4); border-radius:10px; padding:1px 4px 1px 10px; }
+      .fairy-repl-group .fairy-repl-cap { font-size:12px; color:var(--fairy-text-muted, #667085); margin-right:2px; white-space:nowrap; }
+      .fairy-repl-group .fairy-repl-sep { width:1px; height:16px; background:var(--fairy-border, #d5d9e4); }
+      .fairy-repl-group .bttn { background:transparent !important; box-shadow:none !important; }
+      .fairy-repl-group .bttn:hover { background:color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent) !important; }
       .fairy-del-model-btn { padding: 2px 4px !important; }
       @media (pointer: coarse) {
         .fairy-del-model-btn, [id^='copy_model_btn_'], [id^='vrep_toggle_btn_'], #rm_prob, #add_prob, #rm_ie, #add_ie,
@@ -1833,6 +1899,8 @@ ui <- shinyUI(fluidPage(
       .model-card.fairy-has-handle::after { content: none; }
       #v_rep table.dataTable td:first-child { white-space: nowrap; }
       #v_rep table.dataTable tbody tr.fairy-v-unique > td { background-color: color-mix(in srgb, #f59e0b 16%, transparent) !important; }
+      .fairy-v-both { display: flex; gap: 18px; align-items: flex-start; }
+      .fairy-v-both-cap { font-size: 12px; font-weight: 600; color: var(--fairy-text-muted, #667085); margin: 0 0 4px; }
       .fairy-v-meta { margin: -6px 0 8px; font-size: 12px; color: var(--fairy-text-muted, #667085); }
       /* parameter names with a sub- and a superscript (items-expanded columns): room above and below, so the two do not crowd the letter */
       table.dataTable thead th .MathJax { display: inline-block; padding: 7px 4px 12px; }
@@ -1842,10 +1910,71 @@ ui <- shinyUI(fluidPage(
       .fairy-v-shared { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 11px; color: var(--fairy-primary, #3a6df0);
         background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); }
       .fairy-toolbar-iconbtn.active { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 22%, transparent) !important; color: var(--fairy-primary, #3a6df0) !important; }
-      .fairy-h-cards-wrap .model-card .fairy-card-expand { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 6px; width: 20px; height: 20px; padding: 0; z-index: 4;
+      .fairy-h-cards-wrap .model-card .fairy-card-expand { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 6px; width: 20px; height: 20px; padding: 0; z-index: 6;
         border: 0; border-radius: 5px; background: transparent; color: var(--fairy-text-muted, #667085); cursor: pointer; }
       .fairy-h-cards-wrap .model-card .fairy-card-expand:hover { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 18%, transparent); color: var(--fairy-primary, #3a6df0); }
       .fairy-h-cards-wrap.fairy-stacked .model-card .fairy-card-expand { display: flex; position: absolute; top: 2px; right: 6px; }
+      .fairy-hr-tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+      .fairy-hr-tbl th, .fairy-hr-tbl td { padding: 3px 8px; text-align: left; border-bottom: 1px solid rgba(120,120,140,.2); }
+      .fairy-hr-tbl td.num, .fairy-hr-tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+      .fairy-hr-note { font-size: 12px; color: var(--fairy-text-muted, #667085); margin: 6px 0; }
+      .fairy-h-cards-wrap .model-card .fairy-card-del { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 30px; width: 20px; height: 20px; padding: 0; z-index: 4;
+        border: 0; border-radius: 5px; background: transparent; color: var(--fairy-text-muted, #667085); cursor: pointer; }
+      .fairy-h-cards-wrap .model-card .fairy-card-del:hover { background: color-mix(in srgb, #c0392b 16%, transparent); color: #c0392b; }
+      #fairy-card-overlay-content .fairy-card-del { display: none; }
+      .model-card.fairy-has-handle .fairy-handle-kind { right: 60px; }
+      .fairy-h-cards-wrap .model-card.fairy-has-handle .fairy-handle-kind { right: 60px; }   /* clear of the delete and expand buttons (a later rule sets 36px, for the enlarged card without them) */
+      .fairy-h-cards-wrap .model-card tr[data-ri]:not(.fairy-trivial-row) { cursor: pointer; }
+      .fairy-h-cards-wrap .model-card tr[data-ri]:not(.fairy-trivial-row):hover td { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 10%, transparent) !important; }
+      .fairy-h-cards-wrap .model-card tr.fairy-trivial-row[data-ri] { cursor: not-allowed; }
+      .fairy-hr-tip { position: fixed; display: none; z-index: 99999; pointer-events: none; background: #1f2430; color: #fff; font-size: 11px; line-height: 1.3; padding: 4px 8px; border-radius: 5px; max-width: 220px; text-align: center; }
+      .fairy-hr-hint { margin: 6px 4px 2px; padding: 5px 10px; font-size: 12px; line-height: 1.4; border-radius: 6px; width: 0; min-width: calc(100% - 8px); box-sizing: border-box;
+        background: color-mix(in srgb, #e0a030 16%, transparent); }
+      .fairy-h-cards-wrap .model-card tr.fairy-hr-off td { opacity: .4; background: color-mix(in srgb, #d9534f 14%, transparent) !important; }
+      .fairy-h-cards-wrap .model-card tr.fairy-hr-off td:first-child { box-shadow: inset 3px 0 0 #d9534f; }
+      .fairy-hr-bar { margin: 6px 4px 2px; padding: 6px 10px; font-size: 12px; line-height: 1.45; border-radius: 6px; display: block; width: 0; min-width: calc(100% - 8px); max-width: calc(100% - 8px); box-sizing: border-box; overflow-wrap: anywhere;
+        background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 10%, transparent); }
+      .fairy-hr-bar .fairy-hr-txt { white-space: normal; }
+      .fairy-proj-row { display: none; }
+      .fairy-loo-btn { font-size: 11px; line-height: 1.2; padding: 3px 9px; border-radius: 6px; border: 1px solid rgba(120,120,140,.5); background: transparent; color: inherit; cursor: pointer; margin-top: 4px; }
+      .fairy-loo-btn:hover { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); border-color: var(--fairy-primary, #3a6df0); }
+      .fairy-hr-loobar .fairy-hr-btns [data-a=add] { display: none; }
+      .fairy-loo-tbl { border-collapse: collapse; margin: 6px 0 2px; font-size: 12px; }
+      .fairy-loo-tbl th, .fairy-loo-tbl td { padding: 2px 14px 2px 0; text-align: left; white-space: nowrap; font-weight: normal; }
+      .fairy-loo-tbl th { opacity: .7; }
+      .fairy-loo-wrap { max-height: 300px; overflow-y: auto; }
+      .fairy-proj-count { margin-top: 6px; font-size: 12px; color: var(--fairy-text-muted, #667085); }
+      .fairy-proj-lines { max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 2px 10px; font-size: 12px; margin-top: 2px; }
+      .fairy-proj-lines > div { white-space: nowrap; overflow: hidden; }
+      body.fairy-par-focus .fairy-h-cards-wrap .model-card .fairy-proj-row { display: block; margin: 6px 4px 0; }
+      .fairy-proj-btn { font-size: 11px; line-height: 1.2; padding: 3px 9px; border-radius: 6px; border: 1px solid rgba(120,120,140,.5); background: transparent; color: inherit; cursor: pointer; }
+      .fairy-selact { grid-column: 1 / -1; display:flex; flex-direction:column; gap:6px; align-items:stretch; margin:6px 2px 0; } .fairy-selact .fairy-proj-btn { width:auto !important; height:auto !important; min-height:22px; padding:4px 9px; font-size:10.5px; line-height:1.25; white-space:normal; text-align:center; border-radius:11px; }
+      .fairy-proj-btn[disabled] { opacity:.45; cursor:default; pointer-events:auto; } .fairy-proj-btn[disabled]:hover { background:transparent; border-color:rgba(120,120,140,.5); }
+      .fairy-proj-btn:hover { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); border-color: var(--fairy-primary, #3a6df0); }
+      #fairy-card-overlay-content .fairy-proj-row { display: none !important; }
+      /* expanded view: the result box (projection, volumes) gets room, the card grows with it */
+      #fairy-card-overlay-content .fairy-hr-bar { min-width: min(640px, 86vw); box-sizing: border-box; font-size: 14px; }
+      /* expanded view with a result box: the model (badge, name, constraints) sits in the middle above it */
+      #fairy-card-overlay-content:has(.fairy-hr-bar) .fairy-h-table-scroll { margin-left: auto; margin-right: auto; }
+      #fairy-card-overlay-content:has(.fairy-hr-bar) > .help-block { text-align: center; }
+      #fairy-card-overlay-content:has(.fairy-hr-bar) .model-card-title { text-align: center; }
+      #fairy-card-overlay-content:has(.fairy-hr-bar) .fairy-hr-bar { text-align: left; }
+      #fairy-card-overlay-content .fairy-proj-lines, #fairy-card-overlay-content .fairy-proj-count, #fairy-card-overlay-content .fairy-hr-algos th, #fairy-card-overlay-content .fairy-hr-algos td { font-size: 14px; }
+      .fairy-h-cards-wrap .model-card:not(:has(tr[data-ri])) .fairy-proj-row { display: none !important; }
+            .fairy-hr-algolist { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 6px 10px; margin: 4px 0 2px; font-size: 12px; line-height: 1.4; }
+      .fairy-hr-algorow { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+      .fairy-hr-algos { margin: 4px 0 2px; border-collapse: collapse; display: table; width: 100%; table-layout: auto; }
+      .fairy-hr-algos th, .fairy-hr-algos td { padding: 1px 6px 1px 0; font-size: 11px; text-align: left; white-space: normal; font-weight: normal; vertical-align: top; }
+      .fairy-hr-algos th { opacity: .7; }
+      .fairy-hr-bar .fairy-hr-more { margin-top: 4px; }
+      .fairy-hr-moreui { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(120,120,140,.25); }
+      .fairy-hr-pick { margin: 2px 0 8px; line-height: 1.5; }
+      .fairy-hr-pick label { display: inline-flex; align-items: center; gap: 5px; margin: 3px 14px 3px 0; font-weight: normal; font-size: 12px; white-space: nowrap; line-height: 1.2; }
+      .fairy-hr-pick input { margin: 0; width: 14px; height: 14px; flex: none; }
+      .fairy-hr-moreout { margin-top: 8px; }
+      .fairy-hr-bar .fairy-hr-btns { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+      .fairy-hr-bar button { font-size: 11px; line-height: 1.3; padding: 3px 9px; border-radius: 7px; border: 1px solid rgba(120,120,140,.45); background: transparent; color: inherit; cursor: pointer; text-align: center; white-space: normal; }
+
       .model-card.fairy-has-handle .fairy-handle-kind { right: 36px; }
       .fairy-drop-before { box-shadow: -6px 0 0 0 var(--fairy-primary, #3a6df0) !important; }
       .fairy-drop-after  { box-shadow:  6px 0 0 0 var(--fairy-primary, #3a6df0) !important; }
@@ -2627,7 +2756,7 @@ ui <- shinyUI(fluidPage(
            'Thin theories are cheap to falsify and expensive to compute. Life is unfair.',
            'I convexified your hull. It said thank you in Qhull.',
            'Some volumes are so tiny I need a microscope and a calculator that believes in 1e-30.',
-           'If this takes five minutes, the algorithm gets the job. I will sulk privately.',
+           'If this takes five minutes, the approximation gets the job. I will sulk privately.',
            'Triangulating the hull. Think of it as pizza for geometers.',
            'My favorite fraction today: 1/6. A simplex never lies.',
            'The unit ball peaks in volume at five dimensions. Nobody tells you that in school.',
@@ -3124,6 +3253,7 @@ ui <- shinyUI(fluidPage(
           transform: scale(1.14);
         }
       }
+      body.fairy-results-stale .fairy-h-cards-wrap .model-card { opacity: 0.45; transition: opacity 0.2s; }
       .fairy-stale-blink {
         animation: fairyStaleRing 0.9s ease-in-out 5;
         animation-fill-mode: forwards;
@@ -3296,6 +3426,9 @@ ui <- shinyUI(fluidPage(
       }
       /* not --fairy-primary-dark here — see --fairy-primary-contrast-bg's own comment */
       .fairy-vrep-toggle-btn.active:hover { background-color: var(--fairy-primary-contrast-bg-hover) !important; }
+      /* the approximate-equality button of a model whose tolerance is on: highlighted like the V button */
+      [id^='eq_tol_btn_'].fairy-eq-on { background-color: var(--fairy-primary-contrast-bg) !important; color: #fff !important; border-color: var(--fairy-primary-contrast-bg) !important; }
+      [id^='eq_tol_btn_'].fairy-eq-on:hover { background-color: var(--fairy-primary-contrast-bg-hover) !important; }
       /* Master 'include/exclude all' toggle — same colors/states as the
          per-model cube button above (shares .fairy-vrep-toggle-btn), just
          visibly larger so it doesn't get mistaken for just another
@@ -3354,9 +3487,9 @@ ui <- shinyUI(fluidPage(
       .mn-foot #mn_data_reset { background: transparent !important; border-color: transparent !important; box-shadow: none !important; color: var(--fairy-text-muted, #667085) !important; font-weight: 500; padding: 0 12px; }
       .mn-foot #mn_data_reset .fa, .mn-foot #mn_data_reset svg { margin-right: 7px; }
       .mn-foot #mn_data_reset:hover { color: var(--fairy-primary, #3a6df0); background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 8%, transparent); }
-      .fairy-form-modal .nav-tabs { border-bottom: 0; display: flex; gap: 6px; margin-bottom: 8px; }
+      .fairy-form-modal .nav-tabs { border-bottom: 0; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
       .fairy-form-modal .nav-tabs > li { float: none; margin: 0; }
-      .fairy-form-modal .nav-tabs > li > a { border: 1px solid var(--fairy-border, #e3e6ee); border-radius: 999px; padding: 4px 14px; font-size: 13px; color: var(--fairy-text-muted, #667085); background: transparent; margin: 0; }
+      .fairy-form-modal .nav-tabs > li > a { white-space: nowrap; border: 1px solid var(--fairy-border, #e3e6ee); border-radius: 999px; padding: 4px 14px; font-size: 13px; color: var(--fairy-text-muted, #667085); background: transparent; margin: 0; }
       .fairy-form-modal .nav-tabs > li.active > a, .fairy-form-modal .nav-tabs > li.active > a:hover, .fairy-form-modal .nav-tabs > li.active > a:focus { background: var(--fairy-primary, #3a6df0); color: #fff; border-color: transparent; }
       .fairy-form-modal .mn-data-modal input[type=number] { font-size: 14px; }
       /* the big Go under the models (Input page) */
@@ -3894,6 +4027,7 @@ ui <- shinyUI(fluidPage(
       body.dark-mode .fairy-expand-name-badge { background: #3a3a3a; color: #ddd; }
       "
     )),
+    tags$script(HTML('window.fairyLabsPicture = function(host, lg, cfg) {\n    var pn = cfg.pn, n = pn.length, R = cfg.present.length, has = {};\n    cfg.present.forEach(function(row, l) { row.forEach(function(v, i) { has[l + \'_\' + i] = !!v; }); });\n    var T = cfg.type || \'joint\', EPS = cfg.eps || 0;\n    var MD = String.fromCharCode(183), UN = cfg.unit || \'lab\';\n    // the comparisons of the model: hi >= lo; a side with several probabilities is a sum (a row of its own, drawn as a square)\n    var sums = [], sumKey = {};\n    function side(ix, w) {\n      var a = Array.isArray(ix) ? ix : [ix];\n      if (a.some(function(v) { return v >= n; })) return null;\n      if (a.length === 1) return a[0];\n      var ws = Array.isArray(w) ? w : a.map(function() { return \'1\'; }), key = a.join(\',\') + \'|\' + ws.join(\',\');\n      if (!(key in sumKey)) { sumKey[key] = n + sums.length; sums.push({ idx: a, w: ws }); }\n      return sumKey[key];\n    }\n    var Q = [];\n    (cfg.pairs || []).forEach(function(p) {\n      if (!p || p.length < 2) return;\n      var a = side(p[0], Array.isArray(p[0]) ? p[3] : null), b = side(p[1], Array.isArray(p[1]) ? p[4] : null);\n      if (a === null || b === null) return;\n      Q.push({ a: a, b: b, lab: Array.isArray(p[0]) || Array.isArray(p[1]) ? \'\' : (p[2] || \'\'), k: +p[5] || 0, qi: Q.length + 1 });\n    });\n    var proj = cfg.proj || {}, projQ = {};\n    Object.keys(proj).forEach(function(k) { var arr = []; (proj[k] || []).forEach(function(p) { if (!p || p.length < 2) return; var a = side(p[0], Array.isArray(p[0]) ? p[3] : null), b = side(p[1], Array.isArray(p[1]) ? p[4] : null); if (a === null || b === null) return; arr.push({ a: a, b: b, lab: Array.isArray(p[0]) || Array.isArray(p[1]) ? \'\' : (p[2] || \'\'), k: +p[5] || 0 }); }); projQ[k] = arr; });\n    (cfg.sumBounds || []).forEach(function(sb) { var si = side(sb.idx, sb.w); if (si === null) return; cfg.bounds = (cfg.bounds || []).concat([{ i: si, op: sb.op, v: sb.v }]); });\n    var bt = {}, bnd = {};\n    (cfg.bounds || []).forEach(function(b) { var o = bnd[b.i] = bnd[b.i] || { lo: null, hi: null, eq: null }; if (b.op === \'=\') o.eq = b.v; else if (b.op === \'>=\') o.lo = o.lo === null ? b.v : Math.max(o.lo, b.v); else o.hi = o.hi === null ? b.v : Math.min(o.hi, b.v); });\n    Object.keys(bnd).forEach(function(k) { var o = bnd[k], nm = +k >= n ? sumName(sums[+k - n]) : pn[+k]; bt[k] = o.eq !== null ? nm + \' = \' + o.eq : (o.lo !== null && o.hi !== null ? o.lo + \' \\u2264 \' + nm + \' \\u2264 \' + o.hi : (o.lo !== null ? nm + \' \\u2265 \' + o.lo : nm + \' \\u2264 \' + o.hi)); });\n    var maxB = 0; Object.keys(bt).forEach(function(k) { maxB = Math.max(maxB, bt[k].length); });\n    var maxS = 0; sums.forEach(function(sm, si) { if (!bt[n + si]) maxS = Math.max(maxS, sumName(sm).length); });   // the name of a sum row (with weights) also needs room\n    var N = n + sums.length, MAXC = Math.min(R, 12), cols = MAXC, x0 = Math.max(74, 34 + Math.max(maxB, maxS) * 6.2), dx = 46, W = x0 + (cols + 1) * dx + 40, rh = 54, H = 28 + N * rh;\n    var NS = \'http://www.w3.org/2000/svg\', BL = \'var(--fairy-primary, #3a6df0)\';\n    function kTxt(k) { return k ? (k > 0 ? \' + \' + k : \' - \' + (-k)) : \'\'; }   // the constant of a comparison: hi > w x lo + k\n    var curQ = null;   // while the arrows of a comparison are drawn, everything made carries its number (data-q): the list below finds them by it\n    function el(tag, at, par) { var e = document.createElementNS(NS, tag); Object.keys(at || {}).forEach(function(k) { e.setAttribute(k, at[k]); }); if (curQ !== null && tag !== \'svg\') e.setAttribute(\'data-q\', curQ); if (par) par.appendChild(e); return e; }\n    // a sum sits directly below the lowest of its parts\n    var pos = [], slot = 0;\n    for (var i = 0; i < n; i++) { pos[i] = slot++; sums.forEach(function(sm, si) { if (Math.max.apply(null, sm.idx) === i) pos[n + si] = slot++; }); }\n    var X = function(l) { return x0 + l * dx; }, Y = function(i) { return 40 + pos[i] * rh; };\n    var H_ = function(l, i) { if (i < n) return !!has[l + \'_\' + i]; return sums[i - n].idx.every(function(j) { return !!has[l + \'_\' + j]; }); };\n    host.textContent = \'\';\n    var svg = el(\'svg\', { width: W, height: H, viewBox: \'0 0 \' + W + \' \' + H, style: \'display:block; margin:0 auto; width:100%; max-height:420px; height:auto; color:var(--fairy-text-muted);\' }, host);\n    // a warning when the picture cannot show the model (or only part of it)\n    var nDrawn = Q.length + (cfg.bounds || []).length + (cfg.sumBounds || []).length, nOpen = (cfg.notDrawn || []).length, warnAll = nDrawn === 0 && nOpen > 0;\n    if (nOpen > 0) {\n      var wd = document.createElement(\'div\'); wd.className = \'fairy-nd-line\';\n      wd.style.cssText = \'margin:0 0 8px; padding:8px 10px; border-radius:8px; font-size:12.5px; line-height:1.45; text-align:left; background:color-mix(in srgb, #f5a623 15%, transparent); border:1px solid color-mix(in srgb, #f5a623 55%, transparent);\';\n      wd.textContent = warnAll ? \'This model cannot be drawn. None of its constraints can be shown as an arrow, because they compare sums of several probabilities with each other. The model itself is not affected: its inequalities are in the H-representation, and the constraints are listed below the picture.\' : \'Not everything is drawn: \' + nOpen + \' constraint\' + (nOpen === 1 ? \' has\' : \'s have\') + \' no arrow in this picture (they are listed below the picture). The model itself is not affected.\';\n      host.insertBefore(wd, svg);\n    }\n    var defs = el(\'defs\', {}, svg), mkr = el(\'marker\', { id: \'fairyLabsArrow\', markerWidth: 9, markerHeight: 9, refX: 6.4, refY: 4.5, orient: \'auto-start-reverse\', markerUnits: \'userSpaceOnUse\' }, defs);\n    el(\'path\', { d: \'M1.6 1.4 L7.2 4.5 L1.6 7.6\', fill: \'none\', stroke: BL, \'stroke-width\': \'1.7\', \'stroke-linecap\': \'round\', \'stroke-linejoin\': \'round\' }, mkr);\n    for (var i = 0; i < N; i++) el(\'rect\', { x: 0, y: Y(i) - 19, width: W, height: 38, rx: 10, fill: i < n ? \'currentColor\' : BL, opacity: i < n ? \'0.05\' : \'0.09\' }, svg);\n    var gt = el(\'g\', { fill: \'currentColor\', \'font-size\': \'11\' }, svg);\n    for (var l = 0; l < cols; l++) { var th = el(\'text\', { x: X(l), y: 15, \'text-anchor\': \'middle\', opacity: \'0.7\' }, gt); th.textContent = (UN === \'replicate\' ? \'rep.\' : UN) + \' \' + (l + 1); }\n    var NX = X(cols) + 14, hasNode = (T === \'average\' || T === \'identical\');\n    if (hasNode) { var nh = el(\'text\', { x: NX, y: 15, \'text-anchor\': \'middle\', opacity: \'0.7\' }, gt); nh.textContent = T === \'average\' ? \'average\' : (EPS > 0 ? String.fromCharCode(8776) + \' same value\' : \'same value\'); }\n    if (R > MAXC) { var dd = el(\'text\', { x: X(cols - 1) + 28, y: Y(0) + 4, \'text-anchor\': \'middle\' }, gt); dd.textContent = String.fromCharCode(8230); }\n    var MD = String.fromCharCode(183);\n    function sumName(sm) { return sm.idx.map(function(j, q) { var w = sm.w[q]; return (w && w !== \'1\' ? w + MD : \'\') + pn[j]; }).join(\' + \'); }\n    var wl = {}; Q.forEach(function(p) { if (p.lab) { wl[p.b] = wl[p.b] || []; if (wl[p.b].indexOf(p.lab) < 0) wl[p.b].push(p.lab); } });\n    var anyW = Object.keys(wl).length > 0, TM = String.fromCharCode(215);\n    // the number of the comparison stands next to the head of its arrow; the statement is written below the picture\n    function badge(x, y, qi) {\n      if (!qi) return;\n      el(\'circle\', { cx: x, cy: y - 4, r: 6.5, fill: BL }, svg);\n      var t = el(\'text\', { x: x, y: y - 4, \'text-anchor\': \'middle\', \'dominant-baseline\': \'central\', \'font-size\': \'9\', \'font-weight\': \'700\', fill: \'#ffffff\', stroke: \'none\' }, svg);\n      t.textContent = qi;\n    }\n    for (var i = 0; i < N; i++) { var lb = el(\'text\', { x: 12, y: Y(i) + 4, \'font-weight\': \'600\', \'font-size\': i < n ? \'12.5\' : \'11\' }, gt); lb.textContent = bt[i] ? bt[i] : i >= n ? sumName(sums[i - n]) : pn[i]; }\n    var rows = []; for (var i = 0; i < N; i++) { var r = []; for (var l = 0; l < cols; l++) if (H_(l, i)) r.push(l); rows.push(r); }\n    var xc = (X(0) + X(cols - 1)) / 2, subSum = {};\n    if (T === \'substitutable\') sums.forEach(function(sm, si) { if (sm.idx.every(function(j) { return rows[j].length > 0; })) subSum[n + si] = true; });\n    var xs = function(i) { return subSum[i] ? [xc] : rows[i].map(function(l) { return X(l); }); };\n    function arrow(x1, y1, x2, y2, dash, op, w, skip) {\n      var at = { stroke: \'currentColor\', \'stroke-width\': w || 1.6, opacity: op || 0.85, \'stroke-dasharray\': dash || \'\', \'marker-end\': \'url(#fairyLabsArrow)\', fill: \'none\' };\n      if (skip) { var dy = (y2 - y1) * 0.22, bx = 26; at.d = \'M\' + x1 + \' \' + y1 + \' C \' + (x1 - bx) + \' \' + (y1 + dy) + \' \' + (x2 - bx) + \' \' + (y2 - dy) + \' \' + x2 + \' \' + y2; el(\'path\', at, svg); }\n      else { at.x1 = x1; at.y1 = y1; at.x2 = x2; at.y2 = y2; el(\'line\', at, svg); }\n    }\n    var anyProj = false, anyAvg = false, anyHub = false, exProj = null;\n    function arrow2(hx, hy, x2, y2, sg) { el(\'path\', { d: \'M\' + hx + \' \' + hy + \' C \' + hx + \' \' + (hy + sg * 18) + \' \' + x2 + \' \' + (y2 - sg * 4) + \' \' + x2 + \' \' + y2, fill: \'none\', stroke: \'currentColor\', \'stroke-width\': \'1.4\', opacity: \'0.7\', \'marker-end\': \'url(#fairyLabsArrow)\' }, svg); }\n    // the arrows (they point to the smaller one)\n    Q.forEach(function(p) {\n      curQ = p.qi;\n      var a = p.a, b = p.b, ya = Y(a), yb = Y(b), sg = yb > ya ? 1 : -1, xl = null, sk = Math.abs(pos[a] - pos[b]) > 1;\n      if (hasNode) { if (rows[a].length && rows[b].length) { var rv = Q.some(function(q) { return q.a === b && q.b === a; }), of = rv ? (sg > 0 ? -5 : 5) : 0; arrow(NX + of, ya + sg * 8, NX + of, yb - sg * 8, \'\', 0.9, 1.6, sk); badge(NX + of + (of < 0 ? -11 : 11), yb - sg * 17 + 4, p.qi); xl = NX; } }\n      else if (T === \'joint\') { /* drawn lab by lab below */ }\n      else if (xs(a).length && xs(b).length) {\n        // every lab against every lab: the lines meet in one point (a hub), as in the unpacking picture\n        var hx = sk ? X(0) - 34 : (X(0) + X(cols - 1)) / 2, hy = (ya + yb) / 2; anyHub = true;\n        xs(a).forEach(function(kx) { el(\'path\', { d: \'M\' + kx + \' \' + (ya + sg * 8) + \' C \' + kx + \' \' + (hy - sg * 4) + \' \' + hx + \' \' + (hy - sg * 18) + \' \' + hx + \' \' + hy, fill: \'none\', stroke: \'currentColor\', \'stroke-width\': \'1.3\', opacity: \'0.5\' }, svg); });\n        xs(b).forEach(function(mx) { arrow2(hx, hy, mx, yb - sg * 8, sg); badge(mx + 11, yb - sg * 17 + 4, p.qi); });\n        el(\'circle\', { cx: hx, cy: hy, r: 3.6, fill: BL }, svg);\n var cs = rows[a].concat(rows[b]); if (cs.length) xl = cs.reduce(function(s, v) { return s + X(v); }, 0) / cs.length; }\n    });\n    curQ = null;\n    var nmOf2 = function(i) { return i >= n ? sumName(sums[i - n]) : pn[i]; };\n    // joint: every lab follows the model on its own; a lab without a probability follows the projected model (dashed arrows are the ones that only follow from the projection)\n    if (T === \'joint\') for (var l = 0; l < cols; l++) {\n      var complete = true; for (var i2 = 0; i2 < n; i2++) if (!has[l + \'_\' + i2]) complete = false;\n      var own = (!complete && projQ[String(l)]) ? projQ[String(l)] : Q;\n      own.forEach(function(p) {\n        var qq = Q.filter(function(q) { return q.a === p.a && q.b === p.b; })[0]; curQ = qq ? qq.qi : null;\n        if (!H_(l, p.a) || !H_(l, p.b)) return;\n        var fromModel = Q.some(function(q) { return q.a === p.a && q.b === p.b; }), sgn = Y(p.b) > Y(p.a) ? 1 : -1, sk2 = Math.abs(pos[p.a] - pos[p.b]) > 1, dash = (!complete && !fromModel);\n        // two comparisons in opposite directions between the same two rows (a lower and an upper bound) are drawn side by side\n        var rv2 = own.some(function(q) { return q.a === p.b && q.b === p.a; }), of2 = rv2 ? (sgn > 0 ? -5 : 5) : 0, xx = X(l) + of2 + (dash ? 4 : 0);\n        arrow(xx, Y(p.a) + sgn * 8, xx, Y(p.b) - sgn * 8, dash ? \'4 3\' : \'\', 0.9, 1.6, sk2);\n        if (!dash) badge(X(l) + of2 + (of2 < 0 ? -11 : 11), Y(p.b) - sgn * 17 + 4, curQ);\n        curQ = null;\n        if (dash) { anyProj = true; if (!exProj) exProj = { l: l, a: p.a, b: p.b, lab: p.lab || \'\' }; }\n        if (dash && (p.lab || p.k)) {\n          var dist = Math.max(1, Math.abs(pos[p.a] - pos[p.b])), gap = Math.abs(Y(p.b) - Y(p.a)) / dist, yl = Y(p.a) + sgn * gap / 2;\n          var tx = el(\'text\', { x: X(l) + 12, y: yl + 3.5, \'font-size\': \'10.5\', \'font-weight\': \'600\', opacity: \'0.9\' }, svg);\n          tx.textContent = nmOf2(p.a) + \' \\u2265 \' + (p.lab ? p.lab + String.fromCharCode(215) : \'\') + nmOf2(p.b) + kTxt(p.k);\n          try { var bb = tx.getBBox(), bg = null, nd = host; while (nd && !bg) { var cc = getComputedStyle(nd).backgroundColor; if (cc && cc !== \'transparent\' && cc !== \'rgba(0, 0, 0, 0)\') bg = cc; nd = nd.parentElement; }\n            var rc = el(\'rect\', { x: bb.x - 3, y: bb.y - 1, width: bb.width + 6, height: bb.height + 2, rx: 4, fill: bg || \'#fff\', opacity: \'0.95\' }, svg); svg.insertBefore(rc, tx); } catch (e) {}\n        }\n      });\n    }\n    // grey lines: which probabilities a sum is built from\n    function part(x1, y1, x2, y2) { el(\'path\', { d: \'M\' + x1 + \' \' + y1 + \' C \' + (x1 + 15) + \' \' + y1 + \' \' + (x2 + 15) + \' \' + y2 + \' \' + x2 + \' \' + y2, fill: \'none\', stroke: \'currentColor\', opacity: \'0.35\', \'stroke-width\': \'1.2\' }, svg); }\n    sums.forEach(function(sm, si) { var v = n + si;\n      if (subSum[v]) {\n        var hy2 = Y(v) - 17, ls = { stroke: \'currentColor\', \'stroke-width\': \'1.1\', opacity: \'0.3\' };\n        sm.idx.forEach(function(j) { rows[j].forEach(function(l) { el(\'line\', { x1: X(l), y1: Y(j) + 8, x2: xc, y2: hy2, stroke: ls.stroke, \'stroke-width\': ls[\'stroke-width\'], opacity: ls.opacity }, svg); }); });\n        el(\'line\', { x1: xc, y1: hy2, x2: xc, y2: Y(v) - 8, stroke: ls.stroke, \'stroke-width\': \'1.4\', opacity: \'0.35\' }, svg);\n        el(\'circle\', { cx: xc, cy: hy2, r: 2.6, fill: \'currentColor\', opacity: \'0.45\' }, svg);\n        return;\n      }\n      if (hasNode) { if (rows[v].length) sm.idx.forEach(function(j) { part(NX + 5, Y(j), NX + 5, Y(v)); }); }\n      else rows[v].forEach(function(l) { sm.idx.forEach(function(j) { part(X(l) + 5, Y(j), X(l) + 5, Y(v)); }); });\n    });\n    // the dots and squares: one per lab, dashed when the lab does not have it\n    for (var i = 0; i < N; i++) {\n      if (subSum[i]) { el(\'rect\', { x: xc - 6.5, y: Y(i) - 6.5, width: 13, height: 13, rx: 3, fill: \'var(--ct-default, #fff)\', stroke: \'currentColor\', \'stroke-width\': \'2\' }, svg); continue; }\n      for (var l = 0; l < cols; l++) {\n        if (H_(l, i)) { if (i < n) el(\'circle\', { cx: X(l), cy: Y(i), r: 6.5, fill: \'currentColor\' }, svg); else el(\'rect\', { x: X(l) - 6.5, y: Y(i) - 6.5, width: 13, height: 13, rx: 3, fill: \'var(--ct-default, #fff)\', stroke: \'currentColor\', \'stroke-width\': \'2\' }, svg); }\n        else if (i < n) el(\'circle\', { cx: X(l), cy: Y(i), r: 5.5, fill: \'none\', stroke: \'currentColor\', \'stroke-dasharray\': \'2 2\', opacity: \'0.35\' }, svg);\n        // a sum the lab cannot form is simply not drawn\n      }\n      if (hasNode && rows[i].length) {\n        var pr = rows[i], halo = { fill: \'currentColor\', stroke: \'var(--ct-default, #f8f8f8)\', \'stroke-width\': \'5\', \'paint-order\': \'stroke\' };\n        var tx2 = function(x, y, size, txt, op, wt) { var a = { x: x, y: y, \'text-anchor\': \'middle\', \'font-size\': size, opacity: op }; if (wt) a[\'font-weight\'] = wt; Object.keys(halo).forEach(function(k) { a[k] = halo[k]; }); var e2 = el(\'text\', a, svg); e2.textContent = txt; };\n        if (T === \'average\') {\n          // as in the unpacking picture: (a + b + c) / n, with n the number that have the probability\n          el(\'line\', { x1: X(pr[0]) + 7, y1: Y(i), x2: NX - 8, y2: Y(i), stroke: \'currentColor\', \'stroke-width\': \'1\', opacity: \'0.4\', \'stroke-dasharray\': \'2 3\' }, svg);\n          for (var q = 0; q < pr.length - 1; q++) tx2((X(pr[q]) + X(pr[q + 1])) / 2, Y(i) + 5.5, 16, \'+\', \'0.75\', \'600\');\n          var closeX = X(pr[pr.length - 1]) + 13;\n          tx2(X(pr[0]) - 13, Y(i) + 7, 20, \'(\', \'0.75\'); tx2(closeX, Y(i) + 7, 20, \')\', \'0.75\');\n          tx2(closeX + 4 + (NX - 8 - closeX - 4) * 0.5, Y(i) + 4, 12, String.fromCharCode(247) + \' \' + pr.length, \'0.8\', \'600\');\n        } else {\n          // identical: an equals sign between the labs, one line to the common value\n          for (var q2 = 0; q2 < pr.length - 1; q2++) {\n            el(\'line\', { x1: X(pr[q2]) + 7, y1: Y(i), x2: X(pr[q2 + 1]) - 7, y2: Y(i), stroke: \'currentColor\', \'stroke-width\': \'1.2\', opacity: \'0.35\' }, svg);\n            tx2((X(pr[q2]) + X(pr[q2 + 1])) / 2, Y(i) - 5, 12, EPS > 0 ? String.fromCharCode(8776) : \'=\', \'0.85\');\n          }\n          el(\'line\', { x1: X(pr[pr.length - 1]) + 7, y1: Y(i), x2: NX - 8, y2: Y(i), stroke: \'currentColor\', \'stroke-width\': \'1.2\', opacity: \'0.35\' }, svg);\n        }\n        if (i < n) el(\'circle\', { cx: NX, cy: Y(i), r: 6.5, fill: \'var(--ct-default, #fff)\', stroke: BL, \'stroke-width\': \'2\' }, svg);\n        else el(\'rect\', { x: NX - 6.5, y: Y(i) - 6.5, width: 13, height: 13, rx: 3, fill: \'var(--ct-default, #fff)\', stroke: BL, \'stroke-width\': \'2\' }, svg);\n        anyAvg = true;\n      }\n    }\n    // a bound that holds only in one lab (it follows from the model for a lab that lacks a probability) stands above the dot of that lab\n    var lbCell = {};\n    (cfg.labBounds || []).forEach(function(b) { var k = b.lab + \'_\' + b.i; (lbCell[k] = lbCell[k] || []).push((b.op === \'=\' ? \'= \' : b.op === \'>=\' ? \'\\u2265 \' : \'\\u2264 \') + b.v); });\n    Object.keys(lbCell).forEach(function(k) {\n      var pq = k.split(\'_\'), l1 = +pq[0], i1 = +pq[1]; if (l1 >= cols || !H_(l1, i1)) return;\n      var tb = el(\'text\', { x: X(l1), y: Y(i1) - 11, \'text-anchor\': \'middle\', \'font-size\': \'9.5\', \'font-weight\': \'600\', fill: \'currentColor\', stroke: \'var(--ct-default, #f8f8f8)\', \'stroke-width\': \'3\', \'paint-order\': \'stroke\', opacity: \'0.9\' }, svg);\n      tb.textContent = lbCell[k].join(\', \');\n    });\n    var NB = String.fromCharCode(160), C9 = String.fromCharCode(9679), C0 = String.fromCharCode(9675), AR = String.fromCharCode(8594), SQ = String.fromCharCode(9633);\n    var ent = [[C9, UN + \' has it\', null], [C0, UN + \' without it\', null], [AR, \'points to the smaller one\', BL]];\n    if (sums.length) ent.push([SQ, \'sum (grey lines: its parts)\', null]);\n    if (anyProj) {\n      var nmOf = function(i) { return i >= n ? sumName(sums[i - n]) : pn[i]; };\n      var miss = []; for (var jm = 0; jm < n; jm++) if (!has[exProj.l + \'_\' + jm]) miss.push(pn[jm]);\n      ent.push([String.fromCharCode(8674), \'dashed arrow (here \' + nmOf(exProj.a) + (exProj.lab ? \' \\u2265 \' + exProj.lab + String.fromCharCode(215) : \' > \') + nmOf(exProj.b) + \' in \' + UN + \' \' + (exProj.l + 1) + \'): not typed, but it must hold there. It is what is left of your comparisons once the missing \' + miss.join(\', \') + \' is dropped\', BL]);\n    }\n    if (anyAvg && T === \'average\') ent.push([null, \'(a + b) \' + String.fromCharCode(247) + \' n: the \' + UN + \'s that have it are added up and divided by their number\', null]);\n    if (anyAvg) ent.push([C0, T === \'average\' ? \'average over the \' + UN + \'s\' : (EPS > 0 ? \'common value (\' + UN + \'s deviate by at most \' + EPS + \')\' : \'common value of all \' + UN + \'s\'), BL]);\n    if (anyHub) ent.push([C9, \'lines meet here: every \' + UN + \' above against every \' + UN + \' below\', BL]);\n    if (Q.length) ent.push([null, \'numbers on the arrows: the comparisons listed below\', null]);\n    if (Object.keys(lbCell).length) ent.push([null, \'small text above a dot: a bound that holds only in that \' + UN + \' (it follows from the model)\', null]);\n    if (!Q.length && !nOpen) ent.push([null, \'no direct comparison in this model\', null]);\n    lg.textContent = \'\';\n    ent.forEach(function(en) { var sp = document.createElement(\'span\'); sp.className = \'fairy-lg-ent\'; sp.style.cssText = (en[1].length > 44 ? \'flex:1 1 100%; \' : \'white-space:nowrap; \') + \'margin-right:2px;\'; if (en[0]) { var sy = document.createElement(\'b\'); sy.textContent = en[0] + NB; if (en[2]) sy.style.color = en[2]; sp.appendChild(sy); } sp.appendChild(document.createTextNode(en[1])); lg.appendChild(sp); });\n\n    if (Q.length) {\n      var cl = document.createElement(\'div\'); cl.style.cssText = \'margin-top:10px; text-align:left; font-size:12px;\';\n      var ch = document.createElement(\'div\'); ch.className = \'fairy-nd-line\'; ch.style.cssText = \'font-weight:600; margin-bottom:3px;\'; ch.textContent = \'The comparisons (the numbers are on the arrows; point at one to see its arrows):\'; cl.appendChild(ch);\n      var hl = function(qi) { [].forEach.call(svg.querySelectorAll(\'[data-q]\'), function(e) { if (qi === null) e.style.removeProperty(\'opacity\'); else e.style.opacity = e.getAttribute(\'data-q\') === String(qi) ? \'1\' : \'0.12\'; }); };\n      Q.forEach(function(q) {\n        var d = document.createElement(\'div\'); d.className = \'fairy-nd-line\'; d.style.cssText = \'display:flex; align-items:center; gap:8px; padding:1px 4px; border-radius:6px;\';\n        var bd = document.createElement(\'span\'); bd.textContent = q.qi; bd.style.cssText = \'display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:var(--fairy-primary, #593196); color:#fff; font-size:10px; font-weight:700; flex:none;\';\n        var tx = document.createElement(\'span\'); tx.style.cssText = \'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;\'; tx.textContent = nmOf2(q.a) + \' > \' + (q.lab ? q.lab + MD : \'\') + nmOf2(q.b) + kTxt(q.k);\n        d.appendChild(bd); d.appendChild(document.createTextNode(\' \')); d.appendChild(tx);\n        d.setAttribute(\'data-row\', q.qi);\n        d.addEventListener(\'mouseenter\', function() { hl(q.qi); listHl(q.qi); }); d.addEventListener(\'mouseleave\', function() { hl(null); listHl(null); });\n        cl.appendChild(d);\n      });\n      lg.appendChild(cl);\n      // the other direction: point at an arrow (or its number) in the picture and its statement lights up in the list\n      function listHl(qi) { [].forEach.call(cl.querySelectorAll(\'[data-row]\'), function(r) { r.style.background = qi !== null && r.getAttribute(\'data-row\') === String(qi) ? \'color-mix(in srgb, var(--fairy-primary, #593196) 16%, transparent)\' : \'\'; }); }\n      // thin arrows are hard to hit: each gets an invisible, wider copy of itself on top\n      [].slice.call(svg.querySelectorAll(\'line[data-q], path[data-q]\')).forEach(function(e) {\n        var c = e.cloneNode(false); c.removeAttribute(\'marker-end\'); c.setAttribute(\'stroke\', \'transparent\'); c.setAttribute(\'stroke-width\', \'12\'); c.setAttribute(\'stroke-dasharray\', \'\'); c.setAttribute(\'opacity\', \'1\'); c.setAttribute(\'pointer-events\', \'stroke\'); c.style.cursor = \'pointer\'; e.parentNode.appendChild(c);\n      });\n      [].forEach.call(svg.querySelectorAll(\'[data-q]\'), function(e) {\n        var qi = e.getAttribute(\'data-q\'); if (e.tagName === \'circle\' || e.tagName === \'text\') e.style.cursor = \'pointer\';\n        e.addEventListener(\'mouseenter\', function() { hl(qi); listHl(qi); }); e.addEventListener(\'mouseleave\', function() { hl(null); listHl(null); });\n      });\n    }\n    if (cfg.notDrawn && cfg.notDrawn.length) {\n      var nd = document.createElement(\'div\'); nd.style.cssText = \'margin-top:8px; text-align:left; font-size:12px;\';\n      var h = document.createElement(\'div\'); h.className = \'fairy-nd-line\'; h.style.cssText = \'font-weight:600; margin-bottom:2px;\'; h.textContent = \'Rows that are not drawn as arrows:\'; nd.appendChild(h);\n      cfg.notDrawn.forEach(function(t) { var d = document.createElement(\'div\'); d.className = \'fairy-nd-line\'; d.style.cssText = \'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;\'; d.textContent = t; nd.appendChild(d); });\n      lg.appendChild(nd);\n    }\n};\n')),
     tags$script(HTML(
       "
       (function() {
@@ -4071,6 +4205,16 @@ ui <- shinyUI(fluidPage(
             if (e.key === 'Escape' && homeWrap) closeExpand();
           });
           $(document).on('input', 'textarea[id^=\"textin_name_\"]', refreshNamesStrip);
+          // long names of probabilities (such as P^{...}_{C}) get a wider box that fits on one line
+          function fitPNames() {
+            document.querySelectorAll('.def-header--pnames textarea[id^=\"textin_name_\"]').forEach(function(t) {
+              var n = (t.value || '').length, w = Math.max(120, Math.min(440, Math.round(8.2 * n + 36)));
+              if (t.style.width !== w + 'px') { t.style.width = w + 'px'; }
+              t.style.whiteSpace = 'nowrap'; t.style.overflow = 'hidden'; t.rows = 1;
+            });
+          }
+          $(document).on('input change', 'textarea[id^=\"textin_name_\"]', fitPNames);
+          setInterval(fitPNames, 800);
 
           $(document).on('click', '.fairy-expand-btn', function(e) {
             e.preventDefault();
@@ -4182,6 +4326,14 @@ ui <- shinyUI(fluidPage(
           return true;
         }
         function scanEqBtnFlash() {
+          // the models with an active approximate equality (sent by the server): their button is highlighted like the V button
+          document.querySelectorAll('[id^=\"eq_tol_btn_\"]').forEach(function(b0) {
+            var on0 = !!(window.fairyEqOn && window.fairyEqOn[b0.id.replace('eq_tol_btn_', '')]);
+            if (b0.classList.contains('fairy-eq-on') !== on0) {
+              b0.classList.toggle('fairy-eq-on', on0);
+              b0.setAttribute('data-tooltip', on0 ? 'Approximate equalities are on for this model: click to change' : 'Set approximate tolerance for equalities in this model');
+            }
+          });
           // Scoped to the actual eq-tolerance button by id prefix, NOT
           // the shared .fairy-eq-tol-btn class — that class is reused
           // purely for visual styling by other icon-column buttons too
@@ -4213,6 +4365,17 @@ ui <- shinyUI(fluidPage(
         }
         setInterval(scanEqBtnFlash, 300);
       })();
+      "
+    )),
+    # which models have an approximate equality switched on (their button is highlighted)
+    tags$script(HTML(
+      "
+      window.fairyEqOn = {};
+      Shiny.addCustomMessageHandler('fairy_eq_on', function(msg) {
+        var l = Array.isArray(msg.on) ? msg.on : (msg.on ? [msg.on] : []);
+        window.fairyEqOn = {};
+        l.forEach(function(k) { window.fairyEqOn[String(k)] = true; });
+      });
       "
     )),
     # Hides (or, via msg.included = true, re-shows) the matching model-
@@ -4938,11 +5101,17 @@ ui <- shinyUI(fluidPage(
           td.setAttribute('data-state', st);
           while (td.firstChild) td.removeChild(td.firstChild);
           var ic = document.createElement('span'); ic.className = 'fairy-run-ico'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = ICON[st];
-          var lb = document.createElement('span'); lb.className = 'fairy-run-lbl'; lb.textContent = (st === 'skip' && cancelInput === 'ex_skip') ? 'algorithm instead' : LABEL[st];
+          var lb = document.createElement('span'); lb.className = 'fairy-run-lbl'; lb.textContent = (st === 'skip' && cancelInput === 'ex_skip') ? 'approximation instead' : LABEL[st];
           td.appendChild(ic); td.appendChild(lb);
         }
-        function noneCell(td) {
-          td.className = 'fairy-run-cell st-none'; td.setAttribute('data-state', 'none'); td.textContent = '\\u2013';
+        function noneCell(td, ci) {
+          // a cell without a state: says what it means instead of a bare dash (V-representation not switched on / nothing to calculate there)
+          var htr = document.querySelector('.fairy-run-table thead tr'), hdr = (htr && htr.children[ci + 1]) ? htr.children[ci + 1].textContent : '';   // ci: the column without the name column
+          td.className = 'fairy-run-cell st-none'; td.setAttribute('data-state', 'none');
+          while (td.firstChild) td.removeChild(td.firstChild);
+          var ic = document.createElement('span'); ic.className = 'fairy-run-ico'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = '\\u2013';
+          var lb = document.createElement('span'); lb.className = 'fairy-run-lbl'; lb.textContent = /V-rep/i.test(hdr) ? 'not selected' : 'not needed';
+          td.appendChild(ic); td.appendChild(lb);
         }
         function ensureRow(name, kind) {
           var r = rows[name];
@@ -4954,7 +5123,7 @@ ui <- shinyUI(fluidPage(
             sb.setAttribute('title', 'Skip this model and go on with the others');
             sb.addEventListener('click', function(e) {
               e.stopPropagation();
-              if (window.Shiny) Shiny.setInputValue(cancelInput === 'mn_cancel' ? 'mn_skip_model' : (cancelInput === 'ex_skip' ? 'ex_skip_model' : 'v_skip_model'), name, { priority: 'event' });
+              if (window.Shiny) Shiny.setInputValue(cancelInput === 'mn_cancel' ? 'mn_skip_model' : (cancelInput === 'ex_skip' ? 'ex_skip_model' : (cancelInput === 'pv_cancel' ? 'pv_skip_model' : 'v_skip_model')), name, { priority: 'event' });
             });
             var ub = document.createElement('button'); ub.type = 'button'; ub.className = 'fairy-run-rowbtn fairy-run-rowundo'; ub.textContent = 'Retry';
             ub.setAttribute('title', 'Calculate this model after all');
@@ -4965,7 +5134,7 @@ ui <- shinyUI(fluidPage(
             tn.appendChild(sb); tn.appendChild(ub);
             tr.appendChild(tn);
             var cells = [];
-            for (var ci = 0; ci < ncols; ci++) { var tc = document.createElement('td'); noneCell(tc); tr.appendChild(tc); cells.push(tc); }
+            for (var ci = 0; ci < ncols; ci++) { var tc = document.createElement('td'); noneCell(tc, ci); tr.appendChild(tc); cells.push(tc); }
 
             $id('fairy-run-body').appendChild(tr);
             r = rows[name] = { tr: tr, name: tn, cells: cells, kind: null };
@@ -4990,7 +5159,7 @@ ui <- shinyUI(fluidPage(
           var vPhase = Object.keys(rows).some(function(n) { var c = rows[n].cells[rows[n].cells.length - 1]; return c && c.getAttribute('data-state') === 'run'; });
           $id('fairy-run-card').classList.toggle('fairy-run-vphase', vPhase);
           // what Skip and Retry do depends on the window: the hint says so
-          var hintSkip = cancelInput === 'ex_skip' ? 'Skip the exact calculation of this model: the algorithm is used for it instead'
+          var hintSkip = cancelInput === 'ex_skip' ? 'Skip the exact calculation of this model: the approximation is used for it instead'
             : (cancelInput === 'mn_cancel' ? 'Skip the analysis of this model: it is left out of the results (it stays skipped until you retry it)' : 'Skip the V-representation of this model: it is missing in the plots and comparisons (it stays skipped until you retry it)');
           var hintUndo = cancelInput === 'ex_skip' ? 'Calculate the exact volume of this model after all'
             : (cancelInput === 'mn_cancel' ? 'Analyse this model after all' : 'Calculate the V-representation of this model after all');
@@ -5049,7 +5218,7 @@ ui <- shinyUI(fluidPage(
           $id('fairy-run-cancel').classList.toggle('fairy-run-nudge', running && cancelable && cancelInput === 'ex_skip' && el >= 180);
           return { total: total, done: done, bad: bad };
         }
-        function show() { if (dismissed) return; shown = true; $id('fairy-run-overlay').classList.add('active'); }
+        function show() { if (dismissed || window.__fairyQuiet) return; shown = true; $id('fairy-run-overlay').classList.add('active'); }
         function hide() {
           if (showTimer) { clearTimeout(showTimer); showTimer = null; }
           shown = false; $id('fairy-run-overlay').classList.remove('active');
@@ -5093,7 +5262,7 @@ ui <- shinyUI(fluidPage(
           htr.appendChild(th);
           ncols++;
           Object.keys(rows).forEach(function(n) {
-            var tc = document.createElement('td'); noneCell(tc);
+            var tc = document.createElement('td'); noneCell(tc, ncols - 1);
             rows[n].tr.appendChild(tc); rows[n].cells.push(tc);
           });
         });
@@ -5119,6 +5288,7 @@ ui <- shinyUI(fluidPage(
           if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
           if (showTimer) { clearTimeout(showTimer); showTimer = null; }
           var c = refresh();
+          if (window.__fairyQuiet) { hide(); return; }
           if (!everRan && !shown) { hide(); return; }
           $id('fairy-run-title').textContent = c.bad > 0 ? 'Done, with warnings' : 'Done';
           if (msg && msg.note) $id('fairy-run-note').innerHTML = msg.note;
@@ -5147,6 +5317,7 @@ ui <- shinyUI(fluidPage(
         Shiny.addCustomMessageHandler('fairy_run_phase', function(msg) {
           if (msg && msg.text) $id('fairy-run-title').textContent = msg.text;
         });
+        Shiny.addCustomMessageHandler('fairy_quiet', function(msg) { window.__fairyQuiet = !!(msg && msg.on); });
         Shiny.addCustomMessageHandler('fairy_run_hide', function(msg) {
           running = false; cancelable = false; $id('fairy-run-cancel').classList.remove('visible');
           if (tick) { clearInterval(tick); tick = null; }
@@ -5178,7 +5349,7 @@ ui <- shinyUI(fluidPage(
             // in the windows with a Skip button per model the button below skips every model that is still open (what is done stays);
             // the window of the volume algorithms has no per-model skip and cancels the run
             if (cancelInput === 'v_cancel' || cancelInput === 'mn_cancel' || cancelInput === 'ex_skip') {
-              var skipInput = cancelInput === 'mn_cancel' ? 'mn_skip_model' : (cancelInput === 'ex_skip' ? 'ex_skip_model' : 'v_skip_model');
+              var skipInput = cancelInput === 'mn_cancel' ? 'mn_skip_model' : (cancelInput === 'ex_skip' ? 'ex_skip_model' : (cancelInput === 'pv_cancel' ? 'pv_skip_model' : 'v_skip_model'));
               var open = Object.keys(rows).filter(function(n) { return rows[n].tr.classList.contains('fairy-run-active') && !rows[n].tr.classList.contains('fairy-run-skipped'); });
               this.disabled = true; this.textContent = 'Skipping ...';
               open.forEach(function(n) { Shiny.setInputValue(skipInput, n, { priority: 'event' }); });
@@ -5583,12 +5754,204 @@ ui <- shinyUI(fluidPage(
             var xb = document.createElement('button'); xb.type = 'button'; xb.className = 'fairy-card-expand'; xb.setAttribute('title', 'Expand'); xb.setAttribute('aria-label', 'Expand this tile');
             xb.innerHTML = '<svg width=13 height=13 viewBox=\\'0 0 14 14\\' fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d=\\'M8.5 1.5h4v4M5.5 12.5h-4v-4M12.5 1.5L8 6M1.5 12.5L6 8\\'/></svg>';
             card.appendChild(xb);
+            var dbtn = document.createElement('button'); dbtn.type = 'button'; dbtn.className = 'fairy-card-del'; dbtn.setAttribute('title', 'Delete this model (it is also removed from the Input page)'); dbtn.setAttribute('aria-label', 'Delete this model');
+            dbtn.innerHTML = '<svg width=13 height=13 viewBox=\\'0 0 14 14\\' fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d=\\'M2.5 4h9M5.5 4V2.5h3V4M3.7 4l.6 7.5h5.4l.6-7.5M5.8 6.2v3.6M8.2 6.2v3.6\\'/></svg>';
+            dbtn.addEventListener('click', function(e) {
+              e.stopPropagation(); e.preventDefault();
+              var nm = titleOf(card), idx = null;
+              document.querySelectorAll('textarea[id^=\\'textin_relations_name\\']').forEach(function(t) { if ((t.value || '').trim() === nm) { var m = t.id.match(/(\\d+)$/); if (m) idx = parseInt(m[1], 10); } });
+              if (idx === null) return;
+              if (!window.confirm('Delete model ' + nm + '? It is also removed from the Input page. This cannot be undone.')) return;
+              Shiny.setInputValue('delete_model_idx', idx, { priority: 'event' });
+              card.remove(); try { packLater(); } catch (er) {}
+            });
+            card.appendChild(dbtn);
+            var prow = document.createElement('div'); prow.className = 'fairy-proj-row';
+            prow.innerHTML = '<button type=button class=fairy-proj-btn>Project onto marked parameters</button> <button type=button class=fairy-loo-btn>Which parameters matter?</button>';
+            prow.querySelector('.fairy-loo-btn').title = 'Leaves each parameter out in turn and shows how much of the largest possible Bayes factor is lost without it';
+            prow.querySelector('.fairy-loo-btn').addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault(); hrLoo(card); });
+            prow.querySelector('button').title = 'Unmark the parameters you want to drop (click them in the list on the left), then press: the projection shows what the model still says about the marked ones';
+            prow.querySelector('button').addEventListener('click', function(e) { e.stopPropagation(); e.preventDefault(); hrProject(card); });
+            card.appendChild(prow);
           }
           h.setAttribute('aria-label', titleOf(card) + ': drag to move, or press Option/Alt and an arrow key');
           var kind = kindOf(titleOf(card)), kl = h.querySelector('.fairy-handle-kind');
-          kl.textContent = kind === 'model' ? '' : (kind === 'items' ? 'unpacked items' : kind);
+          kl.textContent = kind === 'model' ? '' : (kind === 'items' ? (/[[][0-9]+ labs/.test(titleOf(card)) ? 'replication labs' : (/[[]units /.test(titleOf(card)) ? 'replication units' : 'unpacked items')) : kind);
           kl.className = 'fairy-handle-kind fairy-kind-' + kind;
         }
+        // click on constraints of a card: they are left out, and the card shows the volume of the reduced model
+        var hrTimer = {};
+        // running time of the volume calculation in the card: seconds so far (and the allowed seconds for the exact calculation)
+        var hrT0 = {};
+        setInterval(function() {
+          document.querySelectorAll('.fairy-hr-timer').forEach(function(sp) {
+            var card = sp.closest('.model-card'), phase = sp.getAttribute('data-phase') || 'x';
+            var key = (card ? titleOf(card) : 'x') + '|' + phase;
+            if (!hrT0[key]) hrT0[key] = Date.now();
+            var sec = Math.floor((Date.now() - hrT0[key]) / 1000), lim = parseInt(sp.getAttribute('data-limit') || '0', 10);
+            sp.textContent = sec + ' s' + (lim > 0 ? ' of ' + lim + ' s allowed' : '');
+          });
+          Object.keys(hrT0).forEach(function(k) { var ph = k.split('|')[1]; if (!document.querySelector('.fairy-hr-timer[data-phase=' + ph + ']')) delete hrT0[k]; });
+        }, 500);
+        // keep the card where it is on the screen while the layout changes (the note appears, the cards are packed again)
+        // While the card changes (the result box appears, MathJax sets the formulas, the cards are packed again) the card stays where it is in the window:
+        // for a few seconds after every change its position is held, also when the page gets shorter for a moment or the card is moved by the packing.
+        // The user's own scrolling ends this at once.
+        var hrLock = null;
+        function hrLockStop() { if (hrLock) { clearInterval(hrLock.iv); hrLock = null; } }
+        ['wheel', 'touchmove'].forEach(function(ev) { window.addEventListener(ev, hrLockStop, { passive: true }); });
+        window.addEventListener('keydown', function(e) { if (/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown| )$/.test(e.key)) hrLockStop(); }, true);
+        function hrKeep(card, fn) {
+          if (card.id === 'fairy-card-overlay-content') { fn(); return; }   // the expanded view scrolls by itself
+          var same = hrLock && hrLock.card === card;
+          var want = same ? hrLock.want : card.getBoundingClientRect().top;
+          fn();
+          if (same) { hrLock.until = Date.now() + 3500; return; }
+          hrLockStop();
+          function fix() {
+            if (!hrLock) return;
+            if (!card.isConnected || Date.now() > hrLock.until) { hrLockStop(); return; }
+            var d = card.getBoundingClientRect().top - hrLock.want;
+            if (Math.abs(d) > 1) window.scrollBy(0, d);
+          }
+          hrLock = { card: card, want: want, until: Date.now() + 3500, iv: setInterval(fix, 60) };
+          requestAnimationFrame(fix);
+        }
+        function hrRows(card) { var o = {}; card.querySelectorAll('tr.fairy-hr-off[data-ri]').forEach(function(r) { o[r.getAttribute('data-ri')] = 1; }); return Object.keys(o).map(Number).sort(function(a, b) { return a - b; }); }
+        function hrSend(card, action) { if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('hr_rows', { name: titleOf(card), rows: hrRows(card), action: action, t: Date.now() }, { priority: 'event' }); }
+        function hrMakeBar(card) {
+          var bar = card.querySelector('.fairy-hr-bar');
+          if (!bar) {
+            bar = document.createElement('div'); bar.className = 'fairy-hr-bar';
+            bar.innerHTML = '<div class=fairy-hr-txt></div><div class=fairy-hr-btns><button type=button data-a=add>Add as new model</button><button type=button data-a=clear>Reset</button></div>';
+            bar.addEventListener('click', function(e) {
+              e.stopPropagation(); var b = e.target.closest('button'); if (!b) return;
+              if (b.getAttribute('data-a') === 'clear') { hrKeep(card, function() { hr_clear_proj: { bar.classList.remove('fairy-hr-projbar'); } card.querySelectorAll('tr.fairy-hr-off').forEach(function(r) { r.classList.remove('fairy-hr-off'); }); hrBar(card); }); }
+              else if (b.getAttribute('data-a') === 'more') { hrMoreUI(card); }
+              else if (b.getAttribute('data-a') === 'runmore') { hrRunMore(card, bar); }
+              else if (b.getAttribute('data-a') === 'skip') { b.disabled = true; clearTimeout(hrTimer[titleOf(card)]); hrSend(card, 'skip'); }
+              else hrSend(card, bar.classList.contains('fairy-hr-projbar') ? 'addproj' : 'add');
+            });
+            bar.addEventListener('mousedown', function(e) { var b = e.target.closest('button'); if (b && b.getAttribute('data-a') === 'skip' && !b.disabled) { e.stopPropagation(); e.preventDefault(); b.disabled = true; clearTimeout(hrTimer[titleOf(card)]); hrSend(card, 'skip'); } });
+            card.appendChild(bar); try { refitCard(card); packLater(); } catch (e) {}
+          }
+          return bar;
+        }
+        // Project: the greyed-out parameters (parameter selection mode) are left out, the card shows what the model still says about the others
+        window.fairyHrProject = function(card) { hrProject(card); };
+        function hrProject(card) {
+          hrKeep(card, function() {
+            var g = document.body.getAttribute('data-pgray'), drop = g ? g.split(' ') : [];
+            var bar = hrMakeBar(card); bar.classList.add('fairy-hr-projbar'); bar.classList.remove('fairy-hr-loobar');
+            var mu0 = bar.querySelector('.fairy-hr-moreui'); if (mu0) mu0.remove();
+            card.querySelectorAll('tr.fairy-hr-off').forEach(function(r) { r.classList.remove('fairy-hr-off'); });
+            clearTimeout(hrTimer[titleOf(card)]);
+            bar.querySelector('.fairy-hr-txt').innerHTML = 'Projecting onto the marked parameters \\u2026';
+            Shiny.setInputValue('hr_rows', { name: titleOf(card), rows: [], action: 'project', drop: drop, t: Date.now() }, { priority: 'event' });
+          });
+        }
+        // the other approximations: the user picks which ones to run; the result of the projection stays where it is
+        function hrMoreUI(card) {
+          var bar = card.querySelector('.fairy-hr-bar'); if (!bar) return;
+          var ui = bar.querySelector('.fairy-hr-moreui');
+          if (ui) { ui.style.display = ui.style.display === 'none' ? '' : 'none'; return; }
+          var mb = bar.querySelector('.fairy-hr-more'), main = mb ? mb.getAttribute('data-main') : '';   // the method that gave the volume above is not offered again
+          var opts = [['CB', 'Cooling Bodies'], ['SOB', 'Seq. of Balls'], ['CG', 'Cooling Gaussian']].filter(function(o) { return o[0] !== main; })
+            .map(function(o) { return '<label><input type=checkbox data-algo=' + o[0] + ' checked> ' + o[1] + '</label> '; }).join('');
+          ui = document.createElement('div'); ui.className = 'fairy-hr-moreui';
+          ui.innerHTML = '<div class=fairy-hr-pick>Which approximations?<br>' + opts + '<br><button type=button data-a=runmore>Run</button></div><div class=fairy-hr-moreout></div>';
+          bar.querySelector('.fairy-hr-txt').insertAdjacentElement('afterend', ui);
+        }
+        function hrRunMore(card, bar) {
+          var al = []; bar.querySelectorAll('.fairy-hr-pick input').forEach(function(i) { if (i.checked) al.push(i.getAttribute('data-algo')); });
+          if (!al.length) return;
+          var out = bar.querySelector('.fairy-hr-moreout'); if (out) out.innerHTML = 'Starting \\u2026';
+          Shiny.setInputValue('hr_rows', { name: titleOf(card), rows: hrRows(card), action: bar.classList.contains('fairy-hr-projbar') ? 'moreproj' : 'more', algos: al, t: Date.now() }, { priority: 'event' });
+        }
+        // the expanded view shows a copy of the card: its buttons have no handlers of their own
+        document.addEventListener('mousedown', function(e) {
+          var b = e.target.closest && e.target.closest('#fairy-card-overlay-content .fairy-hr-bar button'); if (!b || b.getAttribute('data-a') !== 'skip' || b.disabled) return;
+          var card = document.getElementById('fairy-card-overlay-content'); if (!card) return;   // the expanded view holds the content of the card, without the card element itself
+          e.preventDefault(); b.disabled = true; hrSend(card, 'skip');
+        }, true);
+        document.addEventListener('click', function(e) {
+          var b = e.target.closest && e.target.closest('#fairy-card-overlay-content .fairy-hr-bar button'); if (!b) return;
+          var card = document.getElementById('fairy-card-overlay-content'), bar = b.closest('.fairy-hr-bar'), a = b.getAttribute('data-a'); if (!card) return;
+          if (a === 'more') hrMoreUI(card); else if (a === 'runmore') hrRunMore(card, bar);
+          else if (a === 'add') hrSend(card, bar.classList.contains('fairy-hr-projbar') ? 'addproj' : 'add');
+          else if (a === 'clear') {
+            var nm0 = titleOf(card);
+            document.querySelectorAll('.fairy-h-cards-wrap .model-card').forEach(function(c0) { if (titleOf(c0) !== nm0) return; var cb0 = c0.querySelector('.fairy-hr-btns [data-a=clear]'); if (cb0) cb0.click(); });
+            bar.remove();
+          }
+        }, true);
+        // overview: every parameter is left out in turn (one projection each); the table says what the model loses without it
+        window.fairyHrLoo = function(card) { hrLoo(card); };
+        function hrLoo(card) {
+          hrKeep(card, function() {
+            var bar = hrMakeBar(card); bar.classList.add('fairy-hr-projbar'); bar.classList.add('fairy-hr-loobar');
+            var mu = bar.querySelector('.fairy-hr-moreui'); if (mu) mu.remove();
+            card.querySelectorAll('tr.fairy-hr-off').forEach(function(r) { r.classList.remove('fairy-hr-off'); });
+            clearTimeout(hrTimer[titleOf(card)]);
+            bar.querySelector('.fairy-hr-txt').innerHTML = 'Leaving each parameter out in turn \\u2026';
+            Shiny.setInputValue('hr_rows', { name: titleOf(card), rows: [], action: 'loo', t: Date.now() }, { priority: 'event' });
+          });
+        }
+        function hrBar(card) {
+          var rows = hrRows(card), bar = card.querySelector('.fairy-hr-bar');
+          if (!rows.length) { if (bar && !bar.classList.contains('fairy-hr-projbar')) bar.remove(); try { refitCard(card); packLater(); } catch (e) {} return; }
+          bar = hrMakeBar(card); bar.classList.remove('fairy-hr-projbar'); bar.classList.remove('fairy-hr-loobar');
+          bar.querySelector('.fairy-hr-txt').innerHTML = 'Marked ' + (rows.length > 1 ? rows.length + ' constraints' : 'constraint') + ' left out. Calculating the exact volume \\u2026 <span class=fairy-hr-timer data-phase=exact data-limit=120></span> <button type=button class=fairy-hr-skip data-a=skip>Skip exact</button>'; bar.querySelector('.fairy-hr-skip').title = 'Skip the exact calculation: the approximation is used instead';
+          clearTimeout(hrTimer[titleOf(card)]); hrTimer[titleOf(card)] = setTimeout(function() { hrSend(card, 'calc'); }, 600);
+        }
+        document.addEventListener('click', function(e) {
+          var tr = e.target.closest && e.target.closest('.fairy-h-cards-wrap .model-card tr[data-ri]');
+          if (!tr || e.target.closest('.fairy-hr-bar')) return;
+          var card = tr.closest('.model-card'); if (!card) return;
+          if (tr.classList.contains('fairy-trivial-row')) {
+            // the automatic bounds 0 <= p <= 1 always stay: say so
+            var hint = card.querySelector('.fairy-hr-hint');
+            if (!hint) { hint = document.createElement('div'); hint.className = 'fairy-hr-hint'; hint.textContent = 'This is a fixed bound: every probability lies between 0 and 1. It is always part of the model, so it cannot be taken out.'; card.appendChild(hint); }
+            clearTimeout(hint._t); hint._t = setTimeout(function() { hint.remove(); try { refitCard(card); packLater(); } catch (e) {} }, 4500);
+            return;
+          }
+          var ri = tr.getAttribute('data-ri'), on = !tr.classList.contains('fairy-hr-off');
+          hrKeep(card, function() {
+            card.querySelectorAll('tr[data-ri=\\'' + ri + '\\']').forEach(function(r) { r.classList.toggle('fairy-hr-off', on); });
+            hrBar(card);
+          });
+        });
+        // tooltip for the constraint rows (follows the app's tooltip switch: nothing is shown when tooltips are off)
+        var hrTip = null;
+        function hrTipShow(tr, ev) {
+          if (document.body.classList.contains('fairy-no-tips')) return;
+          if (!hrTip) { hrTip = document.createElement('div'); hrTip.className = 'fairy-hr-tip'; document.body.appendChild(hrTip); }
+          var triv = tr.classList.contains('fairy-trivial-row'), off = tr.classList.contains('fairy-hr-off');
+          hrTip.textContent = triv ? 'Fixed bound: every probability lies between 0 and 1. It is always part of the model.' : (off ? 'Taken out of the model. Click to put it back.' : 'Click to take this constraint out of the model. The card then shows the volume without it.');
+          hrTip.style.display = 'block';
+          var w = hrTip.offsetWidth, x = Math.min(Math.max(8, ev.clientX - w / 2), window.innerWidth - w - 8);
+          hrTip.style.left = x + 'px'; hrTip.style.top = Math.max(8, ev.clientY - hrTip.offsetHeight - 14) + 'px';
+        }
+        document.addEventListener('mouseover', function(e) {
+          var tr = e.target.closest && e.target.closest('.fairy-h-cards-wrap .model-card tr[data-ri]');
+          if (tr) hrTipShow(tr, e); else if (hrTip) hrTip.style.display = 'none';
+        });
+        document.addEventListener('mousemove', function(e) {
+          if (!hrTip || hrTip.style.display === 'none') return;
+          var tr = e.target.closest && e.target.closest('.fairy-h-cards-wrap .model-card tr[data-ri]');
+          if (!tr) { hrTip.style.display = 'none'; return; }
+          var w = hrTip.offsetWidth, x = Math.min(Math.max(8, e.clientX - w / 2), window.innerWidth - w - 8);
+          hrTip.style.left = x + 'px'; hrTip.style.top = Math.max(8, e.clientY - hrTip.offsetHeight - 14) + 'px';
+        });
+        document.addEventListener('click', function() { if (hrTip) hrTip.style.display = 'none'; }, true);
+        if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('hr_card_result', function(m) {
+          document.querySelectorAll('.fairy-h-cards-wrap .model-card, #fairy-card-overlay-content').forEach(function(card) {
+            if (titleOf(card) !== m.name) return;
+            var bar = card.querySelector('.fairy-hr-bar'); if (!bar) return;
+            var tgt = m.target === 'more' ? bar.querySelector('.fairy-hr-moreout') : bar.querySelector('.fairy-hr-txt'); if (!tgt) return;
+            hrKeep(card, function() { tgt.innerHTML = m.html; try { if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, bar]); } catch (e) {} try { refitCard(card); packLater(); } catch (e) {} });
+          });
+        });
         function decorate() {
           document.querySelectorAll('.fairy-h-cards-wrap .model-card').forEach(function(card) {
             if (card.querySelector('.model-card-title')) handleBar(card);
@@ -5886,7 +6249,7 @@ ui <- shinyUI(fluidPage(
         if (!w) return;
         var open = w.style.display === 'none';
         w.style.display = open ? 'block' : 'none';
-        a.textContent = open ? 'fewer algorithms \\u25b4' : 'more algorithms \\u25be';
+        a.textContent = open ? 'fewer approximations \\u25b4' : 'more approximations \\u25be';
       });
 
       // ---- Model rows: the three boxes of a row have the same height; a row with many icon buttons (unpacked items) is taller ----
@@ -6302,6 +6665,7 @@ ui <- shinyUI(fluidPage(
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
         document.addEventListener('click', function(e) {
           if (reduce && reduce.matches) return;
+          if (!e.isTrusted) return;   // clicks made by the app itself (e.g. the automatic Go after a rename) get no animation
           var t = e.target.closest ? e.target : e.target.parentNode;
           var b = t.closest('button, .btn, .bttn, .shiny-download-link');
           if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
@@ -6563,7 +6927,7 @@ ui <- shinyUI(fluidPage(
           return [
             S('1 Probabilities', 'Choose how many probabilities your models use and name them. Names may use TeX, for example p_{1}.', function() { return [q1('.def-col--pnames')]; }),
             S('2 Models', 'One row per model. Describe a model with inequalities such as p1 > p2 > p3 and separate statements with a semicolon. The right column shows the model in full.', function() { return [specTd(1) || q1('.def-col--models-card')]; }, { demo: async function(tk) { var t = document.getElementById('textin_relations_1'); if (t && !t.value.trim()) await typeInto(t, 'p1 > p2 > p3', tk); } }),
-            S('3 Unpack across items', 'Repeat the model over several items, for example trials. Items can be matched item by item (joint), combined in all ways (substitutable), identical, or averaged. The picture shows what your choice means.', function() { return [byText('button', /Unpack across items/)]; }),
+            S('3 Replication', 'Repeat the model across labs or across units, for example when not every lab measured every probability. Each window shows a picture of what your choice means.', function() { return [q1('.fairy-repl-group')]; }),
             S('4 Go', 'Builds the H-representation of every model and starts the analysis.', function() { return [q1('#go_inline')]; }, { demo: async function(tk) { await moveTo(q1('#go_inline')); } }),
             S('5 Share and save', 'Copy a link or QR code of your input, save it as an Excel file or an R script, or upload a saved input again with the arrow button.', function() { return [q1('.fairy-primary-controls')]; }),
             S('6 Results tabs', 'After Go, tabs appear at the top. H-representation lists the inequalities, V-representation the vertices. Plot Edge Cases and Plot Polytope(s) draw the models, and Parsimony compares volumes and Bayes factors.', function() { return []; }),
@@ -6578,7 +6942,8 @@ ui <- shinyUI(fluidPage(
             S('Restore your last session', 'If you worked in the app before, it offers to restore your last session when it starts (Restore or No, thanks).', function() { return []; }),
             S('Number of probabilities', 'Add or remove a probability with the buttons (Ctrl+Alt plus or minus), or type an exact number into the box.', function() { return [q1('#rm_prob'), q1('#add_prob'), q1('#set_prob_count')]; }),
             S('Names of the probabilities', 'The names appear in the model text, the H-representation and the plots. TeX works, for example p_{1}.', function() { return [q1('#textbox_ui_name')]; }),
-            S('Unpack across items', 'Repeats the models over several items, for example trials. Per probability list you choose: joint (item by item), substitutable (all combinations), identical or average. The picture shows what the choice means.', function() { return [byText('button', /Unpack across items/)]; }),
+            S('Replication across labs', 'The same model run in several labs. Tick the probabilities each lab had; a lab without a probability follows the model projected onto the rest. Four ways to relate the labs: joint, substitutable, identical, average.', function() { return [q1('#show_labs_modal')]; }),
+            S('Replication across units', 'Every probability can have its own number of replicates. Replicate k of one probability goes with replicate k of the others; where a probability has fewer replicates, the model is projected onto the rest.', function() { return [q1('#show_reps_modal')]; }),
             S('Add or remove a model', 'Every row is analysed as its own model. Shortcuts: Ctrl+Shift plus or minus.', function() { return [q1('#rm_ie'), q1('#add_ie')]; }),
             S('Compact view', 'One line per model, without the column of the complete model. Useful with many models.', function() { return [q1('#compact-toggle')]; }),
             S('A constraint for all models', 'Constraints that hold for every model, for example p1 > p3. They are added to the own constraints of each model.', function() { return [q1('#fairy_shared_toggle')]; }),
@@ -6601,28 +6966,31 @@ ui <- shinyUI(fluidPage(
             S('That is it', 'Try an example: type a model such as p1 > p2 > p3 into the first row and press Go.', function() { return []; }, { last: true })
           ];
         }
-        function unpackSteps() {
+        function replSteps() {
           function mod(sel) { return function() { var m = modalOpen(); var e = m ? m.querySelector(sel) : null; return [shown(e) ? e : null]; }; }
+          function modLabel(group, v) { return function() { var m = modalOpen(), r = m ? m.querySelector('input[name=' + group + '][value=' + v + ']') : null, l = r ? r.closest('label') : null; return [shown(l) ? l : null]; }; }
+          function pick(group, v) { return function() { var m = modalOpen(), r = m ? m.querySelector('input[name=' + group + '][value=' + v + ']') : null; if (r) { var l = r.closest('label') || r; return cclick(l); } }; }
+          function openW(id) { return async function() { await closeModalPtr(); ensureModel(); return cclick(document.getElementById(id)); }; }
           return [
-            S('Base model', 'The model row that is repeated over items. Pick one of your models.', mod('#fairy_items_base_wrap'), { pre: async function() { await closeModalPtr(); ensureModel(); return cclick(document.getElementById('show_items_modal')); }, wait: 1500 }),
-            S('1 Same items for all probabilities?', 'Yes: every probability has the same items, for example the same trials. No: the probabilities get their own lists of items, for example p1 and p2 on one list and p3 on another. The next steps start with Yes.', mod('#fairy_items_q1'), { pre: function() { labelClick(/Yes, the same items/); }, wait: 500 }),
-            S('2 How many items?', 'The number of items, for example trials or stimuli.', mod('#fairy_items_count_same')),
-            S('joint: matching items', 'The model holds item by item: item 1 with item 1, item 2 with item 2, and so on. p1 > p2 then means that p1 of item k is larger than p2 of item k, for every k.', function() { return [byText('label', /joint\\s+matching/)]; }, { pre: function() { radioClick('joint'); }, wait: 500 }),
-            S('substitutable: all combinations', 'The model holds for every combination of items: each probability may take any item. p1 > p2 then holds for all pairs of items, which restricts the model much more.', function() { return [byText('label', /substitutable\\s+all/)]; }, { pre: function() { radioClick('substitutable'); }, wait: 500 }),
-            S('identical: same value for every item', 'All items of a probability have the same value, and the model holds for it. The items may differ by a small tolerance (next step).', function() { return [byText('label', /identical\\s+e\\.g\\./)]; }, { pre: function() { radioClick('identical'); }, wait: 600 }),
-            S('3 Exactly equal or approximately?', 'Exactly equal is 0. A larger number lets the items of a probability differ by up to that value.', mod('#fairy_items_quick_eps_wrap')),
-            S('average: only the average', 'The model holds for the average over the items of each probability. Single items may break it, but each item stays a probability between 0 and 1.', function() { return [byText('label', /average\\s+e\\.g\\./)]; }, { pre: function() { radioClick('average'); }, wait: 500 }),
-            S('The picture', 'One row per probability and one dot per item. Arrows point to the smaller one, squares are sums, and grey lines show how a sum is built. The legend names what is drawn.', function() { var m = modalOpen(); return m ? [m.querySelector('#fairy_items_diagram'), m.querySelector('#fairy_items_legend')] : []; }, { pre: function() { radioClick('joint'); }, wait: 600 }),
-            S('What this makes of your model', 'The statements that result from your choice, and how many there are. Click the heading to unfold them.', mod('#fairy_items_stmts')),
-            S('Download or enlarge the picture', 'The PDF is a vector graphic for slides and papers. The arrows enlarge the picture to the whole window.', function() { var m = modalOpen(); return m ? [m.querySelector('#fairy_items_pdf'), m.querySelector('#fairy_items_expand')] : []; }),
-            S('Different item lists', 'Click a probability to move it to the next list (A, B, C, ...). Probabilities of one list share the same items. Give each list a name and its own number of items.', mod('#fairy_items_two_panel'), { pre: function() { labelClick(/No, different lists/); }, wait: 800 }),
-            S('Rules per list', 'Each list can follow its own rule, for example joint for one list and substitutable for another. Joint lists used together in one constraint are matched item by item (item k with item k); items without a partner are left out. Substitutable combines all items.', function() { return [byText('label', /differently for each list/)]; }, { pre: function() { radioClick('perlist'); }, wait: 600 }),
-            S('Add or cancel', 'Add creates the unpacked model as a new row. Cancel closes the window without changes.', function() { var a = document.getElementById('submit_items_multi'); return [a ? a.parentElement : null]; }, { last: true })
+            S('Two replication windows', 'In the Models header, next to the group New model from (intersection | mixture). Across labs: several labs run the same model and may lack some probabilities. Across units: every probability has its own number of replicates.', function() { return [q1('.fairy-repl-group')]; }, { pre: async function() { await closeModalPtr(); } }),
+            S('Labs and ticks', 'One row per lab, one column per probability. A tick means the lab has this probability; Number changes the number of labs. A lab without a probability follows the model projected onto the rest: p1 > p2 > p3 without p2 becomes p1 > p3.', mod('#labs_table'), { pre: openW('show_labs_modal'), wait: 1500 }),
+            S('joint', 'The model holds in every lab on its own, the labs are independent of each other.', modLabel('labs_type', 'joint'), { pre: pick('labs_type', 'joint'), wait: 600 }),
+            S('substitutable', 'The order also holds across labs: the probability of any lab is compared with the probability of any other lab. This restricts the model much more.', modLabel('labs_type', 'substitutable'), { pre: pick('labs_type', 'substitutable'), wait: 600 }),
+            S('identical', 'A probability has the same value in all labs that have it. The labs may differ by a small tolerance (0 means exactly equal).', modLabel('labs_type', 'identical'), { pre: pick('labs_type', 'identical'), wait: 600 }),
+            S('average', 'The model holds for the average of each probability over the labs that have it. A single lab may break it, but each stays a probability between 0 and 1.', modLabel('labs_type', 'average'), { pre: pick('labs_type', 'average'), wait: 600 }),
+            S('The picture', 'One row per probability, one dot per lab. Arrows point to the smaller one, squares are sums, a dashed arrow follows from the model for a lab that lacks a probability, and bounds such as p3 <= 0.4 stand at the row. It needs one Go for the base model. The arrow button saves it as a PDF.', mod('#labs_picture')),
+            S('Add or cancel', 'Add makes a new row in the Models list; its diagram button shows the picture again. Cancel closes the window without changes.', function() { var a = document.getElementById('submit_labs'); return [a ? a.parentElement : null]; }),
+            S('Replicates per probability', 'Every probability gets its own number of replicates. Replicate k of one probability goes with replicate k of the others; a probability with fewer replicates is missing in the later ones, where the model is projected onto the rest.', mod('#reps_table'), { pre: openW('show_reps_modal'), wait: 1500 }),
+            S('substitutable', 'The order holds across replicates: any replicate against any replicate. There is no joint here, because replicates of one item are not independent of each other.', modLabel('reps_type', 'substitutable'), { pre: pick('reps_type', 'substitutable'), wait: 600 }),
+            S('identical', 'All replicates of a probability have the same value, within a tolerance you can set (0 means exactly equal).', modLabel('reps_type', 'identical'), { pre: pick('reps_type', 'identical'), wait: 600 }),
+            S('average', 'The model holds for the average over the replicates of each probability. The picture shows (a + b + c) divided by n, with n the number of replicates of that probability.', modLabel('reps_type', 'average'), { pre: pick('reps_type', 'average'), wait: 600 }),
+            S('The picture', 'The same picture as for labs, with replicates as columns. A probability with fewer replicates is dashed in the later columns.', mod('#reps_picture')),
+            S('Add or cancel', 'Add makes a new row in the Models list. Cancel closes the window without changes.', function() { var a = document.getElementById('submit_reps'); return [a ? a.parentElement : null]; }, { last: true })
           ];
         }
         function combineSteps() {
           function mod(sel) { return function() { var m = modalOpen(); var e = m ? m.querySelector(sel) : null; return [shown(e) ? e : null]; }; }
-          var note = ' Models unpacked across items can only be combined with other unpacked models with the same number of items.';
+          var note = ' Models made by replication (across labs or units) or unpacked across items can only be combined with other such models with the same number of labs, replicates or items.';
           return [
             S('Intersection model', 'Appears when there are two or more models. Adds a model that must satisfy all constraints of the models you pick, for example to see what remains when two theories hold at once. For this tour a second example model (m2: p1 > p3) is added and removed again at the end.', function() { return [q1('#add_intersection_model')]; }, { pre: async function() { await closeModalPtr(); ensureTwoModels(); }, wait: 1200 }),
             S('Pick the models', 'Tick two or more models. The new row contains all of their constraints together.' + note, mod('#intersection_model_picker'), { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('add_intersection_model')); }, wait: 1300 }),
@@ -6651,7 +7019,7 @@ ui <- shinyUI(fluidPage(
             R('H-representation', 'Order of the probabilities (unpacked models)', 'With unpacked models an extra button appears in the Export part. It chooses which probability of an unpacked model is called p1, p2, ... in the QTEST and multinomineq downloads and in the R script.', function() { return [byTip(/Choose which probability of an unpacked model/)]; }),
             R('H-representation', 'Items (unpacked models)', 'With unpacked models the toolbar has a fourth group, Items. It marks the items with coloured bars, and single items can be deselected like parameters.', function() { return [inPane('#h_items_toggle_group')]; }),
             R('V-representation', 'V-representation', 'The vertices (corner points) of each model, one card per model. Click a column header to sort.', function() { var p = pane(); var e = p ? p.querySelector('.model-card') : null; return [shown(e) ? e : null]; }),
-            R('V-representation', 'Vertices in words', 'Shows the vertices in words (all, none, fractions) instead of numbers.', function() { return [paneLabel(/Show vertices in words/)]; }),
+            R('V-representation', 'Numbers or words', 'Shows the vertices as numbers (0, 1, fractions), in words (none, all, fractions), or both tables side by side.', function() { return [inPane('#v_mode_group')]; }),
             R('V-representation', 'Compare models', 'With two or more models: the link button marks the vertices that other models share (vertices only this model has are tinted), and the filter button shows only the vertices that no other model has.', function() { return [inPane('#v_shared_btn'), inPane('#v_unique_btn')]; }),
             R('V-representation', 'Downloads', 'The V-representation for QTEST, or as a LaTeX table.', function() { return [inPane('#d_v'), inPane('#d_v_latex')]; }),
             R('Plot Edge Cases', 'Choose a model', 'The model whose vertices are plotted.', function() { var p = pane(); var h = p ? p.querySelector('h5') : null; return [shown(h) ? h.parentElement : null]; }),
@@ -6663,13 +7031,13 @@ ui <- shinyUI(fluidPage(
             R('Plot Polytope(s)', 'The polytope', 'Drag to rotate and scroll to zoom. Click a model in the legend to hide or show it. The toolbar at the top right of the plot offers more views and saves a PNG.', function() { return [inPane('#plot')]; }, { demo: async function(tk) { await rotateCube(tk); } }),
             R('Plot Polytope(s)', 'PDF and full size', 'Saves the plot as a vector PDF, sharp at any size. The arrows enlarge the plot.', function() { return [inPane('#download_polytope_pdf'), inPane('#polytope_plot_expand')]; }),
             R('Model Properties', 'Parsimony', 'Computes the volume of every model: the share of the parameter space that fits the model. A smaller volume means a more restrictive model.', function() { return [inPane('#go_inline_pars')]; }),
-            R('Model Properties', 'Exact volume', 'Calculates the volume from the corner points of the model (up to 5 minutes in total; you can skip it). Where it works, no algorithm is needed.', function() { return [byTip(/Calculates the volume from the corner points/)]; }),
-            R('Model Properties', 'Algorithms', 'Estimates the volume with algorithms for every model. Off: Cooling Bodies only runs for models whose exact volume was skipped or did not finish.', function() { return [byTip(/Estimate the volume with algorithms/)]; }),
-            R('Model Properties', 'Algorithm settings', 'Opens the settings of the algorithms that estimate the volume. Choose them before you start.', function() { return [inPane('#show')]; }),
-            S('The settings window', 'One tab per algorithm (Cooling Bodies, Cooling Gaussian, Sequence of Balls). Each has the approximation error, the random walk method, walk length, sliding window length, H-polytopes in MMC and the random seed. The fields are pre-filled with each algorithm own default, and Save keeps your values.', function() { return [modQ('.modal-body')]; }, { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('show')); }, wait: 1400 }),
+            R('Model Properties', 'Exact volume', 'Calculates the volume from the corner points of the model (up to 5 minutes in total; you can skip it). Where it works, no approximation is needed.', function() { return [byTip(/Calculates the volume from the corner points/)]; }),
+            R('Model Properties', 'Approximation', 'Estimates the volume by approximation for every model. Off: Cooling Bodies only runs for models whose exact volume was skipped or did not finish.', function() { return [byTip(/Estimate the volume by approximation/)]; }),
+            R('Model Properties', 'Approximation settings', 'Opens the settings of the approximation algorithms that estimate the volume. Choose them before you start.', function() { return [inPane('#show')]; }),
+            S('The settings window', 'One tab per approximation algorithm (Cooling Bodies, Cooling Gaussian, Sequence of Balls). Each has the approximation error, the random walk method, walk length, sliding window length, H-polytopes in MMC and the random seed. The fields are pre-filled with the own default of each approximation algorithm, and Save keeps your values.', function() { return [modQ('.modal-body')]; }, { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('show')); }, wait: 1400 }),
             R('Model Properties', 'Volume by model', 'One bar per model and method. PDF saves the chart, and the arrows enlarge it.', function() { return [inPane('#parsimony_plot_ui')]; }, { pre: async function() { await closeModalPtr(); goTab('Model Properties'); setTimeout(function() { if (!document.getElementById('parsimony_plot_ui') || !shown(document.getElementById('parsimony_bar_plot'))) clickEl(document.getElementById('go_inline_pars')); }, 800); }, until: function() { return shown(document.getElementById('parsimony_bar_plot')); }, wait: 1500, maxwait: 30000 }),
             R('Model Properties', 'Detailed results', 'Volume (exact ones as fractions), the dimensionality, and Max BF, the largest possible Bayes factor the model can reach (1 divided by the volume). CSV saves the table, and the heading above explains the columns.', function() { return [inPane('#parsimony_spinner_table')]; }),
-            R('Model Properties', 'What do the columns mean?', 'Volume is the share of the parameter space that fits the model. Exact is calculated from the corner points, the algorithms estimate it by sampling and differ from run to run. Max BF is 1 divided by the volume: a smaller volume means a more restrictive model. The text also names the R packages behind the numbers.', function() { return [inPane('details')]; }, { pre: function() { goTab('Model Properties'); setTimeout(function() { var d = inPane('details'); if (d) d.open = true; }, 600); }, wait: 1300 }),
+            R('Model Properties', 'What do the columns mean?', 'Volume is the share of the parameter space that fits the model. Exact is calculated from the corner points, the approximation algorithms estimate it by sampling and differ from run to run. Max BF is 1 divided by the volume: a smaller volume means a more restrictive model. The text also names the R packages behind the numbers.', function() { return [inPane('details')]; }, { pre: function() { goTab('Model Properties'); setTimeout(function() { var d = inPane('details'); if (d) d.open = true; }, 600); }, wait: 1300 }),
             S('That is it', 'Every tab has the same pattern: controls on the left, the result in the middle, downloads for your own work.', function() { return []; }, { last: true, noexample: true, pre: function() { goTab('Input'); }, wait: 400 })
           ];
         }
@@ -6758,7 +7126,7 @@ ui <- shinyUI(fluidPage(
           c.style.transition = ''; c.classList.remove('fairy-tour-down'); await ssleep(400);
         }
         async function ensureRowsFast(n) { var g = 0; while (rowCount() < n && g !== 20) { await addOne('add_ie', rowCount, false); g++; } await sleep(300); }
-        var hsmGoInt = false, hsmParsInt = false, hsmGoRep = false, hsmParsRep = false, hsmV1 = false, hsmV2 = false, hsmGo2 = false, anDone = false, vTutOn = false, goAllDone = false, parsDone1 = false, parsDone2 = false;
+        var hsmGoInt = false, hsmParsInt = false, hsmGoRep = false, hsmParsRep = false, hsmV1 = false, hsmV2 = false, hsmGo2 = false, hsmGoTol = false, hsmParsTol = false, anDone = false, vTutOn = false, goAllDone = false, parsDone1 = false, parsDone2 = false;
         function tutorialSteps() {
           function model(k, title, text, spec, extra) {
             return S(title, text, function() { return [specTd(k)]; }, Object.assign(k === 1 ? { markNote: function() { return relNote; }, marks: function() { return relMark; } } : {}, { pre: function() { return ensureRowsFast(k); }, wait: 200, task: { type: 'type', fields: function() { return [{ el: document.getElementById('textin_relations_' + k), text: spec, label: 'Unique Model Specification of m' + k }]; } }, demo: async function(tk) {
@@ -6773,7 +7141,7 @@ ui <- shinyUI(fluidPage(
           }
           var A = [
             S('The cringe study', 'A fictitious joke study: children, teens and adults hear jokes, and we record who cringes. A theory predicts that children cringe most and adults least. This tutorial enters everything for you, so you see how it is done. The tutorial starts with a fresh app: your current input is cleared, so save it first if you want to keep it (Share or save).', function() { return []; }, { pre: async function() { await closeModalPtr(); goTab('Input'); }, nextLabel: 'Start fresh', onNext: function() { var kk = tourStep; if (isPristine()) { show(kk + 1); return; } setLock(true); resetInPlace().then(function(ok) { if (ok) { setLock(false); show(kk + 1); } else window.fairyStartOver('tutorial', 1, false); }); } }),
-            S('Three probabilities', 'p1 is the probability that a child cringes, p2 that a teen cringes, and p3 that an adult cringes. Here the names are typed in.', function() { return [q1('.def-col--pnames')]; }, { task: { type: 'type', fields: function() { return [1, 2, 3].map(function(n, k) { return { el: document.getElementById('textin_name_' + n), text: ['p_{C}', 'p_{T}', 'p_{A}'][k], label: 'Name of p' + n, hint: ['C for children', 'T for teens', 'A for adults'][k] + ', in curly braces after the underscore'  }; }); } }, demo: async function(tk) { await ensureProbs(3, tk); var names = ['p_{C}', 'p_{T}', 'p_{A}'], i; for (i = 0; i !== 3; i++) { await typeInto(document.getElementById('textin_name_' + (i + 1)), names[i], tk); } } }),
+            S('Three probabilities', 'p1 is the probability that a child cringes, p2 that a teen cringes, and p3 that an adult cringes. Here the names are typed in.', function() { return [q1('.def-col--pnames')]; }, { task: { type: 'type', fields: function() { return [1, 2, 3].map(function(n, k) { return { el: document.getElementById('textin_name_' + n), text: ['P_{C}', 'P_{T}', 'P_{A}'][k], label: 'Name of p' + n, hint: ['C for children', 'T for teens', 'A for adults'][k] + ', in curly braces after the underscore'  }; }); } }, demo: async function(tk) { await ensureProbs(3, tk); var names = ['P_{C}', 'P_{T}', 'P_{A}'], i; for (i = 0; i !== 3; i++) { await typeInto(document.getElementById('textin_name_' + (i + 1)), names[i], tk); } } }),
             S('The theory', 'The theory says: children cringe at least as much as teens, who cringe at least as much as adults. In the app you type p1 > p2 > p3, where p1, p2 and p3 are the probabilities in the order of the name fields above. The app takes > for easier input and means at least as much.', function() { return [specTd(1)]; }, { task: { type: 'type', fields: function() { return [{ el: document.getElementById('textin_relations_1'), text: 'p1 > p2 > p3', label: 'Unique Model Specification', hint: 'the three probabilities in a row, separated by > (children first)' }]; }, done: async function() { var g = 0; while (probCount() > 3 && g !== 6) { await addOne('rm_prob', probCount, false); g++; } } }, demo: async function(tk) { await typeInto(document.getElementById('textin_relations_1'), 'p1 > p2 > p3', tk); await sleep(600); await relateNames(3, tk); }, markNote: function() { return relNote; }, marks: function() { return relMark; } }),
             S('Vertices on', 'The vertices of the model (V-representation) are optional because they can take long for large models. Here the switch is turned on.', function() { return [q1('#vrep_toggle_btn_1')]; }, { task: goTask('vrep_toggle_btn_1', function() { vTutOn = true; return Promise.resolve(); }, function() { return vTutOn || tabShown('V-representation'); }), demo: async function(tk) { if (!tabShown('V-representation')) { await cclick(document.getElementById('vrep_toggle_btn_1')); vTutOn = true; } } }),
             S('Go', 'Go builds the H-representation of the model, and the vertices.', function() { return [q1('#go_inline')]; }, { task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return tabShown('V-representation') && calcIdle(); }, 120000); await sleep(800); }, function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await waitFor(function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }, 60000); await runWinClose(); } }),
@@ -6797,7 +7165,7 @@ ui <- shinyUI(fluidPage(
             S('1 / volume = the largest possible Bayes factor', 'The model fills 1/6 of the cube (about 17 percent). The reciprocal of the volume is the largest possible Bayes factor the model can reach against an unconstrained model: here 6 (volume and largest possible Bayes factor are marked in the table). If this is too low for your purposes, look for stimuli where your theory predicts more.', function() { return [inPane('#parsimony_spinner_table')]; }),
             S('Vertices off again', 'The vertices were only needed for the small example. For the nine theories of the next part the V switch of m1 is turned off again.', function() { return [q1('#vrep_toggle_btn_1')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { if (vTutOn) { await cclick(document.getElementById('vrep_toggle_btn_1')); vTutOn = false; } } }),
             S('Now the full study', 'The paper crosses three age groups with two joke types: illogical jokes (i) and puns (p). That makes a 2 x 3 design with six probabilities: p1 children, p2 teens and p3 adults for illogical jokes, and p4, p5 and p6 for puns. Nine cringe theories predict how they relate.', function() { return []; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); } }),
-            S('Six probabilities', 'Three probabilities are added and all six are named: C, T and A for children, teens and adults, with i for illogical jokes and p for puns.', function() { return [q1('.def-col--pnames')]; }, { demo: async function(tk) { await ensureProbs(6, tk); var names = ['p_{C,i}', 'p_{T,i}', 'p_{A,i}', 'p_{C,p}', 'p_{T,p}', 'p_{A,p}'], i; for (i = 0; i !== 6; i++) { await typeInto(document.getElementById('textin_name_' + (i + 1)), names[i], tk); } } }),
+            S('Six probabilities', 'Three probabilities are added and all six are named as in the paper: C, T and A (subscript) for children, teens and adults, with the superscript wiggle arrow for illogical jokes and the heart for puns.', function() { return [q1('.def-col--pnames')]; }, { demo: async function(tk) { await ensureProbs(6, tk); var BS = String.fromCharCode(92), names = ['P^{' + BS + 'looparrowright}_{C}', 'P^{' + BS + 'looparrowright}_{T}', 'P^{' + BS + 'looparrowright}_{A}', 'P^{' + BS + 'heartsuit}_{C}', 'P^{' + BS + 'heartsuit}_{T}', 'P^{' + BS + 'heartsuit}_{A}'], i; for (i = 0; i !== 6; i++) { await typeInto(document.getElementById('textin_name_' + (i + 1)), names[i], tk); } } }),
             S('Nine models', 'One row per theory: eight more rows are added.', function() { return [q1('.def-col--models-card')]; }, { demo: async function(tk) { await ensureModelRows(9, tk); } }),
             model(1, 'm1: cringyness increases with age', 'The first theory: cringyness increases with age, averaged over both joke types. Long input can be enlarged with the arrows in the corner of the field.', '1/2 * p1 + 1/2 * p4 < 1/2 * p2 + 1/2 * p5 < 1/2 * p3 + 1/2 * p6'),
             model(2, 'm2: ... irrespective of the joke type', 'Cringyness increases with age for both joke types separately. Two chains, separated by a semicolon.', 'p1 < p2 < p3; p4 < p5 < p6'),
@@ -6926,7 +7294,8 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
         
         function hsmSteps() {
           function hm(k, title, text, spec, extra) {
-            var o = { pre: function() { return ensureRowsFast(k); }, wait: 200, task: { type: 'type', fields: function() { return [{ el: document.getElementById('textin_relations_' + k), text: spec, label: 'Unique Model Specification of m' + k }]; } }, demo: async function(tk) { await typeInto(document.getElementById('textin_relations_' + k), spec, tk); if (k === 1) { await sleep(500); await relateNames(probCount(), tk); } } };
+            var HSMN = { 'Prediction 1: argument strength': 'Strength', 'Prediction 2: gap size': 'Gap', 'Prediction 3: both together': 'Both', 'The Override model': 'Override', 'The Trade-off model': 'Tradeoff', 'Take-the-best': 'TakeTheBest' }, nm = HSMN[title] || ('m' + k);
+            var o = { pre: function() { return ensureRowsFast(k); }, wait: 200, task: { type: 'type', fields: function() { return [{ el: document.getElementById('textin_relations_' + k), text: spec, label: 'Unique Model Specification of m' + k }, { el: document.getElementById('textin_relations_name' + k), text: nm, label: 'Model name of m' + k }]; } }, demo: async function(tk) { await typeInto(document.getElementById('textin_relations_' + k), spec, tk); await sleep(300); var ne = document.getElementById('textin_relations_name' + k); if (ne && tk === token) { await typeInto(ne, nm, tk); } if (k === 1) { await sleep(500); await relateNames(probCount(), tk); } } };
             if (k === 1) { o.markNote = function() { return relNote; }; o.marks = function() { return relMark; }; }
             if (extra) { for (var q in extra) { o[q] = extra[q]; } }
             return S(title, text, function() { return [specTd(k)]; }, o);
@@ -6935,7 +7304,7 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             return { type: 'type', fields: function() { return list.map(function(nm, k) { return { el: document.getElementById('textin_name_' + (k + 1)), text: nm, label: 'Name of p' + (k + 1), hint: hints[k] + ', in curly braces after the underscore' }; }); } };
           }
           function typeNames(list) { return async function(tk) { await ensureProbs(list.length, tk); var i; for (i = 0; i !== list.length && tk === token; i++) { await typeInto(document.getElementById('textin_name_' + (i + 1)), list[i], tk); } }; }
-          function vOn(id, flagSet, flagGet) { return { task: goTask(id, function() { flagSet(); return Promise.resolve(); }, function() { return flagGet() || tabShown('V-representation'); }), demo: async function(tk) { if (!tabShown('V-representation')) { await cclick(document.getElementById(id)); flagSet(); } } }; }
+          function vOn(id, flagSet, flagGet) { return { task: goTask(id, function() { flagSet(); return Promise.resolve(); }, function() { return flagGet() || tabShown('V-representation'); }), demo: async function(tk) { var vb = document.getElementById(id); if (vb && !vb.classList.contains('active')) { await cclick(vb); } flagSet(); } }; }
           async function mixDemo(ids, tk) {
             await sleep(300); await cclick(document.getElementById('add_mixture_model')); await sleep(900); place();
             var i, m = modalOpen();
@@ -6943,17 +7312,17 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             await sleep(500); await cclick(document.getElementById('submit_mixture_model')); await sleep(1200); place();
           }
           async function unpackDemo(type, tk) {
-            await sleep(300); await cclick(document.getElementById('show_items_modal')); await sleep(1300); place();
-            var inp = document.querySelector('#fairy_items_base_wrap .selectize-input');
+            await sleep(300); await cclick(document.getElementById('show_labs_modal')); await sleep(1300); place();
+            var inp = document.querySelector('#labs_base + .selectize-control .selectize-input');
             if (inp && tk === token) {
               await cclick(inp); await sleep(700);
-              var ops = document.querySelectorAll('#fairy_items_base_wrap .selectize-dropdown-content .option'), q, hit = null;
-              for (q = 0; q !== ops.length; q++) { if (ops[q].textContent.trim() === 'm3') hit = ops[q]; }
+              var ops = document.querySelectorAll('#labs_base + .selectize-control .selectize-dropdown-content .option'), q, hit = null;
+              for (q = 0; q !== ops.length; q++) { if (/^(m3|Both)$/.test(ops[q].textContent.trim())) hit = ops[q]; }
               if (hit) { await cclick(hit); await sleep(800); }
             }
-            var lab = byText('label', type === 'joint' ? /joint\\s+matching/ : /substitutable\\s+all/);
+            var rb = document.querySelector('input[name=labs_type][value=' + type + ']'), lab = rb ? rb.closest('label') : null;
             if (lab && tk === token) { await cclick(lab); await sleep(1500); }
-            await sleep(600); await cclick(document.getElementById('submit_items_multi')); await sleep(1500); place();
+            await sleep(600); await cclick(document.getElementById('submit_labs')); await sleep(1500); place();
           }
           var hsmFocus = -1;
           function cardEls() { return function() { var p = pane(), l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; if (hsmFocus >= 0 && l[hsmFocus]) return [l[hsmFocus]]; return l.length ? [l[0]] : []; }; }
@@ -6965,8 +7334,8 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             } finally { hsmFocus = -1; }
             await slide(0); place();
           }
-          var P1 = ['p_{bW}', 'p_{bS}', 'p_{sW}', 'p_{sS}'], P1h = ['big gap, weak arguments', 'big gap, strong arguments', 'small gap, weak arguments', 'small gap, strong arguments'];
-          var P2 = ['p_{iW}', 'p_{nW}', 'p_{cW}', 'p_{iS}', 'p_{nS}', 'p_{cS}'], P2h = ['incongruent cues, weak arguments', 'no cues, weak arguments', 'congruent cues, weak arguments', 'incongruent cues, strong arguments', 'no cues, strong arguments', 'congruent cues, strong arguments'];
+          var P1 = ['P_{bW}', 'P_{bS}', 'P_{sW}', 'P_{sS}'], P1h = ['big gap, weak arguments', 'big gap, strong arguments', 'small gap, weak arguments', 'small gap, strong arguments'];
+          var P2 = ['P_{iW}', 'P_{nW}', 'P_{cW}', 'P_{iS}', 'P_{nS}', 'P_{cS}'], P2h = ['incongruent cues, weak arguments', 'no cues, weak arguments', 'congruent cues, weak arguments', 'incongruent cues, strong arguments', 'no cues, strong arguments', 'congruent cues, strong arguments'];
           function freshStep(title, text, nextTitle) {
             return S(title, text, function() { return []; }, { pre: async function() { await closeModalPtr(); goTab('Input'); }, nextLabel: 'Start fresh', onNext: function() { var kk = tourStep; if (isPristine()) { show(kk + 1); return; } setLock(true); resetInPlace().then(function(ok) { if (ok) { setLock(false); show(kk + 1); } else window.fairyStartOver('hsm', kk + 1, false); }); } });
           }
@@ -6976,8 +7345,8 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             S('Eight people', 'Figure A1 of the supplement. Each bar is one person. The solid line is the Actual Confidence, the dashed line the Desired Confidence, the arrow the gap. Blue is the effect of the cues, red of the arguments, hatched what is no longer processed. Bob stops after the cues. Anna, Dave, Eve, Greta and Hank stop during the arguments. Claude and Frank never reach their threshold, so they do not act. Greta ignores cues that disagree with the conclusion, and Hank has no cues. Click the figure to enlarge it.', function() { return []; }, { img: 'hsm_figure_a1.png', imgAlt: 'Figure A1 of the online supplement: eight people with actual and desired confidence, cues and arguments' }),
             S('Where the predictions come from', 'Nobody can measure these bars. The theory allows everybody to differ in where they start, where they want to get, and how strongly cues and arguments move them. All that is observed is whether a person acts. Two things still hold for every single person. A stronger argument never shortens the red bar, so anyone who acts with a weak argument also acts with a strong one. And a smaller gap never makes anybody stop acting. So in any population the share who act cannot fall when the argument gets stronger or the gap smaller. These are the order constraints of the next steps.', function() { return []; }, { }),
             S('Four probabilities', 'The first study has two gap sizes (big b or small s: how far a person is from the confidence they want) and two argument strengths (weak W or strong S). The four probabilities are the share of people who take the action in each of the four conditions, in this order: p1 big gap with a weak argument, p2 big gap with a strong argument, p3 small gap with a weak argument, p4 small gap with a strong argument.', function() { return [q1('.def-col--pnames')]; }, { pre: function() { return ensureProbs(4, token); }, task: names(P1, P1h), demo: typeNames(P1) }),
-            hm(1, 'Prediction 1: argument strength', 'Whatever the people are like, a stronger argument can only help: with the gap fixed, the share who act cannot fall. For a big gap p_bW is at most p_bS and for a small gap p_sW is at most p_sS. With the numbering p1 to p4 that is p1 < p2 and p3 < p4.', 'p1 < p2; p3 < p4'),
-            hm(2, 'Prediction 2: gap size', 'Likewise a smaller gap can only help: with weak arguments p_bW is at most p_sW and with strong arguments p_bS is at most p_sS, so p1 < p3 and p2 < p4.', 'p1 < p3; p2 < p4'),
+            hm(1, 'Prediction 1: argument strength', 'Whatever the people are like, a stronger argument can only help: with the gap fixed, the share who act cannot fall. For a big gap P_bW is at most P_bS and for a small gap P_sW is at most P_sS. With the numbering p1 to p4 that is p1 < p2 and p3 < p4.', 'p1 < p2; p3 < p4'),
+            hm(2, 'Prediction 2: gap size', 'Likewise a smaller gap can only help: with weak arguments P_bW is at most P_sW and with strong arguments P_bS is at most P_sS, so p1 < p3 and p2 < p4.', 'p1 < p3; p2 < p4'),
             hm(3, 'Prediction 3: both together', 'Both predictions hold at once, which is the intersection of the two models. As chains: p1 < p2 < p4 and p1 < p3 < p4.', 'p1 < p2 < p4; p1 < p3 < p4', { fun: 'Two modest predictions combine into one that is a lot less modest.' }),
             S('Vertices of prediction 3', 'The vertices are the extreme cases. They are only switched on for m3 here.', function() { return [q1('#vrep_toggle_btn_3')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_3', function() { hsmV1 = true; }, function() { return hsmV1; }))),
             S('Go', 'Go builds the H-representation of the three models, and the vertices of m3.', function() { return [q1('#go_inline')]; }, { task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return tabShown('V-representation') && calcIdle(); }, 120000); await sleep(800); }, function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await waitFor(function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }, 60000); await runWinClose(); } }),
@@ -6988,13 +7357,13 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             S('Is prediction 3 the intersection?', 'Prediction 3 was typed as one model. If it really is what predictions 1 and 2 share, the Intersection model button must give the same polytope for m1 and m2. It is added here as a new row.', function() { return [modQ('.modal-content') || q1('#add_intersection_model')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await interDemo([1, 2], tk); } }),
             S('Go for the intersection', 'Go builds the new model too.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoInt = true; }, function() { return hsmGoInt; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoInt = true; } }),
             R2('Model Properties', 'Same volume', 'The intersection of m1 and m2 has the same volume as m3, 1/12, and the same largest possible Bayes factor, 12. So the chains of prediction 3 say exactly what the two simpler predictions say together.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 3; }, 600000); await sleep(1000); hsmParsInt = true; }, function() { return hsmParsInt; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 3; }, 600000); await sleep(1000); hsmParsInt = true; } }),
-            S('Replication as joint models', 'Now the same prediction has to hold in two populations at once, for example women and men. The Unpack across items button repeats a model over items. Here the base model is m3 with two items, and joint means that the model holds item by item: item 1 with item 1, item 2 with item 2. Eight probabilities, one new model.', function() { return [modQ('.modal-content') || q1('#show_items_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('joint', tk); }, fun: 'Replication, formally: the same bet twice.' }),
-            S('Substitutable parameters', 'The stricter reading: every probability of one population must also respect the order against the probabilities of the other, for example p_bW of one population is also at most p_sW of the other. In the unpack window that is substitutable: all combinations of items.', function() { return [modQ('.modal-content') || q1('#show_items_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('substitutable', tk); } }),
-            S('Go for the replications', 'Go builds the models again, now with the two unpacked ones.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; }, function() { return hsmGoRep; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; } }),
+            S('Replication as joint models', 'Now the same prediction has to hold in two populations at once, for example women and men. The Replication across labs button repeats a model over several labs. Here the base model is m3 with two labs, and joint means that the model holds in every lab on its own. Eight probabilities, one new model.', function() { return [modQ('.modal-content') || q1('#show_labs_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('joint', tk); }, fun: 'Replication, formally: the same bet twice.' }),
+            S('Substitutable parameters', 'The stricter reading: every probability of one population must also respect the order against the probabilities of the other, for example P_bW of one population is also at most P_sW of the other. In the labs window that is substitutable: the order also holds across labs.', function() { return [modQ('.modal-content') || q1('#show_labs_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('substitutable', tk); } }),
+            S('Go for the replications', 'Go builds the models again, now with the two replicated ones.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; }, function() { return hsmGoRep; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; } }),
             R2('Model Properties', 'Replication and parsimony', 'The marked values show how much a design asks of the theory. One population: the largest possible Bayes factor is 12. Asking the same prediction of two populations makes it about 144 (joint) or 420 (substitutable): the theory risks much more. Yet one richer study, with three gap sizes and three argument strengths (nine probabilities), reaches about 8,600. So more conditions in a single study put far more pressure on the theory than the same small study replicated.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 5; }, 600000); await sleep(1000); hsmParsRep = true; }, function() { return hsmParsRep; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 5; }, 600000); await sleep(1000); hsmParsRep = true; }, fun: 'Replication crisis meets theory crisis.' }),
             freshStep('A second question: cues', 'The second part asks what happens to the cues of a message: congruent with the conclusion (c), incongruent (i) or absent (n). Arguments are weak (W) or strong (S) as before. Gap size is dropped. The next step clears the app again for the six probabilities.'),
             S('Six probabilities', 'The six probabilities are the shares who act with incongruent cues (i), no cues (n) and congruent cues (c), each with weak (W) and with strong (S) arguments, in this order: p1 iW, p2 nW, p3 cW, p4 iS, p5 nS, p6 cS.', function() { return [q1('.def-col--pnames')]; }, { pre: function() { return ensureProbs(6, token); }, task: names(P2, P2h), demo: typeNames(P2) }),
-            hm(1, 'The Override model', 'The Override Hypothesis: people who think hard ignore cues that disagree with the conclusion. So incongruent cues behave exactly like no cues: p_iW = p_nW and p_iS = p_nS. Congruent cues and strong arguments can only help. In the app: p1 = p2 < p3 < p6 and p2 < p4 = p5 < p6.', 'p1 = p2 < p3 < p6; p2 < p4 = p5 < p6', { fun: 'Greta has seen it all and ignores the cue.' }),
+            hm(1, 'The Override model', 'The Override Hypothesis: people who think hard ignore cues that disagree with the conclusion. So incongruent cues behave exactly like no cues: P_iW = P_nW and P_iS = P_nS. Congruent cues and strong arguments can only help. In the app: p1 = p2 < p3 < p6 and p2 < p4 = p5 < p6.', 'p1 = p2 < p3 < p6; p2 < p4 = p5 < p6', { fun: 'Greta has seen it all and ignores the cue.' }),
             hm(2, 'The Trade-off model', 'The softer version: incongruent cues take away some, not all, of the effect of an argument. Every equality of the Override model becomes an inequality, and a few more orderings have to be added so that nothing is left undecided: p1 < p2 < p3 < p6, p1 < p4 < p5 < p6 and p2 < p5.', 'p1 < p2 < p3 < p6; p1 < p4 < p5 < p6; p2 < p5'),
             hm(3, 'Take-the-best', 'A competing theory with other building blocks: if the cues decide, take the action without reading the arguments. Incongruent cues mean no action, and with no cues or congruent cues everybody acts, whatever the arguments: p1 = p4 = 0 and p2 = p3 = p5 = p6 = 1.', 'p1 = p4 = 0; p2 = p3 = p5 = p6 = 1', { fun: 'A deterministic model: either everybody does it or nobody.' }),
             S('Vertices of the Override model', 'The six extreme cases of the Override model are switched on for m1.', function() { return [q1('#vrep_toggle_btn_1')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_1', function() { hsmV2 = true; }, function() { return hsmV2; }))),
@@ -7002,28 +7371,35 @@ S('Intersections: what two models share', 'Models can make similar predictions: 
             R2('H-representation', 'Equalities in the H-representation', 'The Override model has two equalities, the Trade-off model none, and Take-the-best six: a model that fixes every probability.', cardEls(), { demo: async function(tk) { await tourCards(3, tk); } }),
             R2('V-representation', 'Override: six extreme cases', 'Each row is a pattern for p1 to p6, all or nobody acting. The six patterns can all be produced by a suitable population, so the Override model is a tight statement of the verbal hypothesis. The Trade-off model has 10 vertices and Take-the-best exactly one, which is a single pattern.', function() { var p = pane(); var e = p ? p.querySelector('.model-card') : null; return [shown(e) ? e : null]; }),
             R2('Model Properties', 'Volume zero, no limit', 'The Override model and Take-the-best contain equalities, so their volume is zero and there is no upper limit for the Bayes factor in their favour (and none against them). The Trade-off model has a volume and a largest possible Bayes factor of about 144. The Override model is nested in the Trade-off model.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 300000); await sleep(1000); parsDone2 = true; }, function() { return parsDone2; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return shown(document.getElementById('parsimony_bar_plot')); }, 60000); parsDone2 = true; } }),
-            S('A mixture of both', 'Could a mixture of Override and Take-the-best, where some people follow one and the rest the other, protect HSM from falsification? Mathematically it adds the Take-the-best vertex to the Override model. The Mixture model button does this for m1 and m3.', function() { return [modQ('.modal-content') || q1('#add_mixture_model')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await mixDemo([1, 3], tk); } }),
+            S('A mixture of both', 'Could a mixture of Override and Take-the-best, where some people follow one and the rest the other, protect HSM from falsification? Mathematically, the mixture is the set of all patterns that blend the two models: its vertices are the vertices of both, and everything in between belongs to it. The Mixture model button does this for m1 and m3.', function() { return [modQ('.modal-content') || q1('#add_mixture_model')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await mixDemo([1, 3], tk); } }),
             S('Go for the mixture', 'Go builds the mixture too.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGo2 = true; }, function() { return hsmGo2; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGo2 = true; } }),
-            R2('H-representation', 'The mixture model', 'The mixture still contains an equality (p_nW + p_iS = p_iW + p_nS), so its volume is zero too. Evidence in its favour has no theoretical limit with only six probabilities, and neither has evidence against it. Override and Take-the-best are nested in it. A mixture does not make a theory immune: it can still be refuted.', function() { var p = pane(); var l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; return l.length ? [l[l.length - 1]] : []; }, { fun: 'Mixtures are sneaky, but equalities keep them honest.' }),
+            R2('H-representation', 'The mixture model', 'The mixture still contains an equality (P_nW + P_iS = P_iW + P_nS), so its volume is zero too. Evidence in its favour has no theoretical limit with only six probabilities, and neither has evidence against it. Override and Take-the-best are nested in it. A mixture does not make a theory immune: it can still be refuted.', function() { var p = pane(); var l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; return l.length ? [l[l.length - 1]] : []; }, { fun: 'Mixtures are sneaky, but equalities keep them honest.' }),
+            S('Equalities with a narrow tolerance', 'Exact equalities leave the Override model without a volume (data can still be analysed, see the multinomineq analysis). Another reading of the theory is equal up to a very small deviation. The button with the equals sign in the row of m1 opens the window for it. Both equalities are switched to Approximate, with a maximum permissible deviation of .001. This is a slightly different reading of the theory: incongruent cues then behave almost, not exactly, like no cues.', function() { return [modQ('.modal-content') || q1('#eq_tol_btn_1')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) {
+              await cclick(document.getElementById('eq_tol_btn_1')); await sleep(1500); place();
+              for (var kk = 1; kk <= 2; kk++) { var sw = modQ('label[for=eq_tol_switch_1_' + kk + ']'); if (sw) await cclick(sw); await sleep(500); var vi = document.getElementById('eq_tol_value_1_' + kk); if (vi) await typeInto(vi, '0.001', tk); }
+              await sleep(700); await cclick(modQ('#submit_eq_tol_1')); await sleep(900); place(); } }),
+            S('Go for the tolerance', 'Go builds the models again, now with the approximate Override model.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGoTol = true; }, function() { return hsmGoTol; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGoTol = true; } }),
+            R2('Model Properties', 'A volume again', 'With the tolerance the Override model has a volume again, a very small one (about 3 x 10^-7), and so a finite largest possible Bayes factor of about 3 million (marked). A theory that narrow risks a lot. It is an approximate version of the theory, still extremely restrictive and easy to falsify.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 300000); await sleep(1000); hsmParsTol = true; }, function() { return hsmParsTol; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 300000); await sleep(1000); hsmParsTol = true; } }),
             S('What to take away', 'A verbal theory became order constraints that follow from a few things that must hold for every person. The app then showed what the theory allows (vertices as extreme cases), how restrictive it is (volume and largest possible Bayes factor), how much a design asks of it (replication against a richer study) and how competing readings relate (nesting, equalities, a mixture). Next you can formalize a theory of your own the same way: write down what must hold for every single person, type the constraints, and look at the volume. The Guide on the website has all inputs to copy, with the figure and the numbers of the supplement.', function() { return []; }, { last: true, noexample: true })
           ];
           function exh(title, o) { H.forEach(function(x) { if (x.title === title) { for (var k in o) { x[k] = o[k]; } } }); }
           function ptb() { return document.getElementById('parsimony_spinner_table'); }
           function vcard() { var p = pane(); return p ? p.querySelector('.model-card') : null; }
-          exh('Same volume', { markNote: 'volume and largest possible Bayes factor of m3 and of the intersection of m1 and m2', marks: function() { var o = []; ['m3', 'inters|m1.*m2'].forEach(function(rx) { var re = new RegExp('^(' + rx + ')'); o.push(tcell(ptb(), re, /^\\s*Volume/)); o.push(tcell(ptb(), re, /Max BF/)); }); return o; } });
+          exh('Same volume', { markNote: 'volume and largest possible Bayes factor of m3 and of the intersection of m1 and m2', marks: function() { var o = []; ['m3|Both', 'inters|\\u2229|m1.*m2|Strength.*Gap'].forEach(function(rx) { var re = new RegExp('^(' + rx + ')'); o.push(tcell(ptb(), re, /^\\s*Volume/)); o.push(tcell(ptb(), re, /Max BF/)); }); return o; } });
           exh('Override: six extreme cases', { markNote: 'one row for each of the six extreme cases', marks: function() { var c = vcard(); return c ? [].filter.call(c.querySelectorAll('tbody tr'), shown) : []; } });
           exh('The six extreme cases', { markNote: 'the vertices V1, V5 and V6 that are named above', marks: function() { return [tcell(vcard(), /^V1$/), tcell(vcard(), /^V5$/), tcell(vcard(), /^V6$/)]; } });
           exh('How restrictive is it?', { markNote: 'the volumes and largest possible Bayes factors of the three predictions', marks: function() { return tcol(ptb(), /^\\s*Volume/).concat(tcol(ptb(), /Max BF/)); } });
-          exh('Replication and parsimony', { markNote: 'volume and largest possible Bayes factor of the two unpacked models', marks: function() { return [tcell(ptb(), /joint/, /^\\s*Volume/), tcell(ptb(), /joint/, /Max BF/), tcell(ptb(), /substitutable/, /^\\s*Volume/), tcell(ptb(), /substitutable/, /Max BF/)]; } });
+          exh('Replication and parsimony', { markNote: 'volume and largest possible Bayes factor of the two replicated models', marks: function() { return [tcell(ptb(), /joint/, /^\\s*Volume/), tcell(ptb(), /joint/, /Max BF/), tcell(ptb(), /substitutable/, /^\\s*Volume/), tcell(ptb(), /substitutable/, /Max BF/)]; } });
           exh('Volume zero, no limit', { markNote: 'the largest possible Bayes factors: infinity means no upper limit', marks: function() { return tcol(ptb(), /Max BF/); } });
           function eqRows(card) { return card ? [].filter.call(card.querySelectorAll('tbody tr'), function(r) { return shown(r) && /=/.test(r.textContent) && !/\\u2264|\\u2265|<|>/.test(r.textContent); }) : []; }
           exh('Equalities in the H-representation', { markNote: 'the badge and the equality lines of the card in view', marks: function() { var p = pane(), l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : [], c = hsmFocus >= 0 ? l[hsmFocus] : l[0]; return [badgeIn(c)].concat(eqRows(c)); } });
+          exh('A volume again', { markNote: 'volume and largest possible Bayes factor of the approximate Override model m1', marks: function() { var re = /^(m1|Override)/; return [tcell(ptb(), re, /^\\s*Volume/), tcell(ptb(), re, /Max BF/)]; } });
           exh('The mixture model', { markNote: 'the equality of the mixture model', marks: function() { var p = pane(), l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; var c = l.length ? l[l.length - 1] : null; return eqRows(c); } });
           H.forEach(function(x) { x.chIdx = 0; });
           return H;
         }
         function allSteps() {
-          var parts = [fullSteps().filter(function(x) { return x.title !== 'Results tabs' && x.title !== 'That is it'; }), unpackSteps(), combineSteps(), resultSteps(), runSteps(), mnSteps()], out = [];
+          var parts = [fullSteps().filter(function(x) { return x.title !== 'Results tabs' && x.title !== 'That is it'; }), replSteps(), combineSteps(), resultSteps(), runSteps(), mnSteps()], out = [];
           parts.forEach(function(pt) { pt.forEach(function(st) { st.last = false; out.push(st); }); });
           out = out.filter(function(x, i) { return x.title !== 'That is it' || i === out.length - 1; });
           out[out.length - 1].last = true;
@@ -7221,8 +7597,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           opt('Full tour', 'Every part of the app, one after the other', allSteps().length, 'full');
           group('One part only');
           opt('Input controls', 'Every control of the Input tab', fullSteps().length, 'input');
-          opt('Unpacking', 'The Unpack across items window', unpackSteps().length, 'unpack');
-          opt('Combining models', 'Intersection and mixture', combineSteps().length, 'combine');
+          opt('Replication', 'The windows for labs and items', replSteps().length, 'repl');
+          opt('New model from', 'Intersection and mixture of models', combineSteps().length, 'combine');
           opt('Results', 'H- and V-representation, plots, Parsimony', resultSteps().length, 'results');
           opt('Run window', 'Progress, skipping and time limits', runSteps().length, 'run');
           opt('multinomineq', 'Data, run window and results', mnSteps().length, 'mn');
@@ -7324,7 +7700,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           if (!isLast) { var sk = btn('End tour', 'end'); sk.style.marginRight = 'auto'; foot.appendChild(sk); }
           if (tryHere) { foot.appendChild(btn('Hint', 'hint')); foot.appendChild(btn('Show me', 'showme')); }
           foot.appendChild(btn(i === 0 ? 'All tours' : 'Back', 'back'));
-          if (isLast && !st.noexample && steps.kind !== 'unpack' && steps.kind !== 'combine' && steps.kind !== 'results' && steps.kind !== 'run' && steps.kind !== 'mn' && !isTutKind()) foot.appendChild(btn('Fill in example', 'example'));
+          if (isLast && !st.noexample && steps.kind !== 'repl' && steps.kind !== 'combine' && steps.kind !== 'results' && steps.kind !== 'run' && steps.kind !== 'mn' && !isTutKind()) foot.appendChild(btn('Fill in example', 'example'));
           if (st.full) foot.appendChild(btn('Full tour', 'full'));
           var nx = btn(isLast ? 'Finish' : (st.nextLabel || 'Next'), 'next', 'fairy-tour-primary'); foot.appendChild(nx);
           card.appendChild(foot);
@@ -7344,7 +7720,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           var tab = document.querySelector('a[data-value=Input]'); if (tab && !tab.parentElement.classList.contains('active')) tab.click();
           setTimeout(pick, 150);
         }
-        function go(mode) { hsmGoInt = false; hsmParsInt = false; hsmGoRep = false; hsmParsRep = false; hsmV1 = false; hsmV2 = false; hsmGo2 = false; anDone = false; goAllDone = false; parsDone1 = false; parsDone2 = false; window.__tourFrom = window.__tourFrom || 0; steps = mode === 'full' ? allSteps() : (mode === 'input' ? fullSteps() : (mode === 'unpack' ? unpackSteps() : (mode === 'combine' ? combineSteps() : (mode === 'results' ? resultSteps() : (mode === 'run' ? runSteps() : (mode === 'mn' ? mnSteps() : (mode === 'tutorial' ? tutorialSteps() : (mode === 'hsm' ? hsmSteps() : basicSteps())))))))); steps.kind = mode; tourStep = -1; show(window.__tourFromTitle ? Math.max(0, steps.map(function(x) { return x.title; }).indexOf(window.__tourFromTitle)) : (window.__tourFrom || 0)); window.__tourFrom = 0; window.__tourFromTitle = null; }
+        function go(mode) { hsmGoInt = false; hsmParsInt = false; hsmGoRep = false; hsmParsRep = false; hsmV1 = false; hsmV2 = false; hsmGo2 = false; hsmGoTol = false; hsmParsTol = false; anDone = false; goAllDone = false; parsDone1 = false; parsDone2 = false; window.__tourFrom = window.__tourFrom || 0; steps = mode === 'full' ? allSteps() : (mode === 'input' ? fullSteps() : (mode === 'repl' ? replSteps() : (mode === 'combine' ? combineSteps() : (mode === 'results' ? resultSteps() : (mode === 'run' ? runSteps() : (mode === 'mn' ? mnSteps() : (mode === 'tutorial' ? tutorialSteps() : (mode === 'hsm' ? hsmSteps() : basicSteps())))))))); steps.kind = mode; tourStep = -1; show(window.__tourFromTitle ? Math.max(0, steps.map(function(x) { return x.title; }).indexOf(window.__tourFromTitle)) : (window.__tourFrom || 0)); window.__tourFrom = 0; window.__tourFromTitle = null; }
         function next() { var st0 = steps[tourStep]; if (st0.onNext) { st0.onNext(); return; } if (isLastStep(st0)) end(); else show(tourStep + 1); }
         document.addEventListener('click', function(e) {
           var t = e.target.closest ? e.target : e.target.parentNode;
@@ -7362,7 +7738,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             if (k === 'next') next();
             else if (k === 'back') show(tourStep - 1);
             else if (k === 'end') end();
-            else if (k === 'basic' || k === 'full' || k === 'unpack' || k === 'combine' || k === 'results' || k === 'input' || k === 'run' || k === 'mn' || k === 'tutorial' || k === 'hsm') go(k);
+            else if (k === 'basic' || k === 'full' || k === 'repl' || k === 'combine' || k === 'results' || k === 'input' || k === 'run' || k === 'mn' || k === 'tutorial' || k === 'hsm') go(k);
             else if (k === 'example') {
               var ta = document.getElementById('textin_relations_1');
               end();
@@ -8520,10 +8896,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
               # instead (reported directly, screenshot showed the
               # tooltip text cut off behind the navbar).
               tags$span(class = "fairy-tooltip fairy-tooltip-down", `data-tooltip` = "Set an exact number of probabilities",
-                numericInput("set_prob_count", NULL, value = 3, min = 1, max = 30, width = "62px")),
-              actionBttn("show_items_modal", "Unpack across items", icon = icon("layer-group"),
-                size = "xs", style = "jelly", color = "default"
-              )
+                numericInput("set_prob_count", NULL, value = 3, min = 1, max = 30, width = "62px"))
             ),
             uiOutput("textbox_ui_name")
           ),
@@ -8538,13 +8911,25 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                 actionBttn("rm_ie", "", icon = icon("minus"), size = "xs", style = "jelly", color = "default")),
               tags$span(class = "fairy-tooltip", `data-tooltip` = "Add a model (Ctrl+Shift++ or ⌥/Alt+Enter)",
                 actionBttn("add_ie", "", icon = icon("plus"), size = "xs", style = "jelly", color = "primary")),
+              # the windows that make a row of repeated probabilities out of a model
+              actionBttn("show_items_modal", "Unpack across items", icon = icon("layer-group"),
+                size = "xs", style = "jelly", color = "default"
+              ),
+              # the two replication windows as one group: "Replication across  [labs | items]"
+              tags$span(class = "fairy-repl-group",
+                tags$span(class = "fairy-repl-cap", "Replication across"),
+                tags$span(class = "fairy-tooltip", `data-tooltip` = "Several labs run the same model (a lab may lack probabilities)",
+                  actionBttn("show_labs_modal", "labs", icon = icon("flask"), size = "xs", style = "jelly", color = "default")),
+                tags$span(class = "fairy-repl-sep"),
+                tags$span(class = "fairy-tooltip", `data-tooltip` = "Every probability has its own number of replicates",
+                  actionBttn("show_reps_modal", "units", icon = icon("repeat"), size = "xs", style = "jelly", color = "default"))),
+              uiOutput("intersection_mixture_btns_ui", inline = TRUE),
               # Both buttons only make sense with 2+ models (an
               # intersection/mixture of one model is that model) — see
               # intersection_mixture_btns_ui's own comment for why they
               # now actually disappear below that threshold instead of
               # just greying out, and blink back in each time they
               # reappear.
-              uiOutput("intersection_mixture_btns_ui", inline = TRUE),
               # The master V-representation include/exclude-all toggle
               # used to live here; moved to sit directly above the model
               # rows' own icon column instead (see fairy-model-icon-col),
@@ -8649,8 +9034,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
       div(
         style = "display:flex; align-items:flex-start; gap:8px; width:100%;",
         div(
-          class = "fairy-input-toolbar",
-          style = "display:flex; flex-direction:column; align-items:center; gap:6px; padding:4px; flex:0 0 auto;",
+          class = "fairy-input-toolbar fairy-side-follow",
+          style = "display:flex; flex-direction:column; align-items:center; gap:6px; padding:4px; flex:0 0 auto; position:sticky; top:58px; align-self:flex-start; max-height:calc(100vh - 100px); overflow-y:auto;",
           # Two ways to lay out each H-rep table (all four Layout x
           # Color variants rendered server-side up front, see
           # build_aligned_rows/build_packed_rows below — this toggle,
@@ -8697,7 +9082,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           tags$div(class = "fairy-segmented", id = "h_color_toggle_group", `data-cap` = "Parameters",
             tags$button(type = "button", class = "active fairy-tooltip", `data-tooltip` = "Parameters not coloured", `data-state` = "off", icon("droplet-slash")),
             tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Colour the terms by parameter (p1, p2, ...)", `data-state` = "on", icon("droplet")),
-            tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Select parameters: click a number or a term to deselect a parameter, click again to select it again. The terms of the selected parameters get a yellow marker", `data-state` = "focus", icon("filter"))
+            tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Select parameters (to focus on them, or to project the model onto them): click a number or a term to deselect a parameter, click again to select it again. The terms of the selected parameters get a yellow marker", `data-state` = "focus", icon("filter"))
           ),
           # the items of unpacked models: terms of the same item share a background colour (independent of the colour above)
           tags$div(class = "fairy-segmented fairy-hidden-group", id = "h_items_toggle_group", `data-cap` = "Items",
@@ -8880,6 +9265,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           st.textContent = css;
         }
         function fairyAfterGray() {
+          try { setTimeout(function() { if (window.fairyProjState) window.fairyProjState(); }, 50); } catch (e) {}
           fairyParStyle();
           fairyHideStyle();
           if (fairyHideMode()) fairyRefit();
@@ -8936,6 +9322,22 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             row.appendChild(b);
           });
           host.appendChild(row);
+          if (kind === "par") {
+            // the actions that work on the marked parameters stand here, where the marks are made (for every model; in an expanded card: for that card)
+            var act = document.createElement("div"); act.className = "fairy-selact";
+            [["Project onto marked parameters", "Unmark the parameters you want to drop, then press: the projection shows what the model still says about the marked ones", "fairyHrProject"],
+             ["Which parameters matter?", "Leaves each parameter out in turn and shows how much of the largest possible Bayes factor is lost without it", "fairyHrLoo"]].forEach(function(d) {
+              var b = document.createElement("button"); b.type = "button"; b.className = "fairy-proj-btn"; b.textContent = d[0]; b.title = d[1];
+              b.addEventListener("click", function(e) {
+                e.preventDefault();
+                var ov = document.querySelector("#fairy-card-overlay.active #fairy-card-overlay-content .model-card");
+                var cards = ov ? [ov] : [].slice.call(document.querySelectorAll(".fairy-h-cards-wrap .model-card"));
+                cards.forEach(function(c) { if (window[d[2]]) window[d[2]](c); });
+              });
+              act.appendChild(b);
+            });
+            host.appendChild(act);
+          }
         }
         function fairyFillItemChips(host, root) {
           var seen = {};
@@ -9081,6 +9483,17 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           });
           if (ks.length) fairySelectBtns(host, "par", ks);
         }
+        // Project onto marked parameters only makes sense when some, but not all, parameters are marked
+        function fairyProjState() {
+          var tot = document.querySelectorAll("#h_par_chips button[data-par]").length, off = fairyParList().length, marked = Math.max(0, tot - off);
+          var why = !tot ? "" : (marked === tot ? "Every parameter is still marked: unmark the ones you want to drop first." : (marked === 0 ? "No parameter is marked: at least one has to stay." : ""));
+          [].forEach.call(document.querySelectorAll(".fairy-selact .fairy-proj-btn, .fairy-proj-row .fairy-proj-btn"), function(b) {
+            if (!/^Project onto/.test(b.textContent)) return;
+            if (!b.hasAttribute("data-title0")) b.setAttribute("data-title0", b.title || "");
+            b.disabled = !!why; b.title = why || b.getAttribute("data-title0");
+          });
+        }
+        window.fairyProjState = fairyProjState;
         function fairyParChips() {
           var host = document.getElementById("h_par_chips");
           if (!host) {
@@ -9092,6 +9505,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           fairyFillParChips(host, document);
           fairyOverlayChips();
           fairyHideBtns();
+          fairyProjState();
         }
         document.addEventListener("click", function(e) {
           if (!document.body.classList.contains("fairy-par-focus")) return;
@@ -9152,12 +9566,17 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
       div(
         style = "display:flex; align-items:flex-start; gap:8px; width:100%;",
         div(
-          class = "fairy-input-toolbar",
-          style = "display:flex; flex-direction:column; align-items:center; gap:6px; padding:4px; flex:0 0 auto;",
+          class = "fairy-input-toolbar fairy-side-follow",
+          style = "display:flex; flex-direction:column; align-items:center; gap:6px; padding:4px; flex:0 0 auto; position:sticky; top:58px; align-self:flex-start; max-height:calc(100vh - 100px); overflow-y:auto;",
           tags$div(class = "fairy-segmented fairy-card-layout-group", `data-cap` = "Arrange",
             tags$button(type = "button", class = "active fairy-tooltip", `data-tooltip` = "Flowing cards: they fill the rows", `data-state` = "flow", icon("table-cells-large")),
             tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Free layout: drag the cards anywhere", `data-state` = "free", icon("up-down-left-right")),
             tags$button(type = "button", class = "fairy-tooltip fairy-card-reset", `data-tooltip` = "Reset order, positions and sizes", `data-state` = "reset", icon("rotate-left"))
+          ),
+          tags$div(class = "fairy-segmented", id = "v_mode_group", `data-cap` = "Show as",
+            tags$button(type = "button", class = "active fairy-tooltip", `data-tooltip` = "Numbers: 0, 1 and fractions", `data-mode` = "num", icon("hashtag")),
+            tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Words: none, all and fractions", `data-mode` = "words", icon("font")),
+            tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Numbers and words side by side", `data-mode` = "both", icon("table-columns"))
           ),
           tags$div(id = "v_compare_cap", class = "fairy-rail-cap", "Compare"),
           tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share (vertices only this model has are tinted)",
@@ -9189,7 +9608,6 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
         # icon-width and gives the checkbox as much room as it wants.
         uiOutput("v_skipped_note"),
         uiOutput("h_stale_note_vrep"),
-        checkboxInput("v_rep_words", "Show vertices in words", value = FALSE),
         fluidRow(column(
           id = "v_rep",
           12, uiOutput("v_representation_table")
@@ -9211,8 +9629,35 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
            }
            $(document).on("click", "#v_shared_btn", function() { busy(true, "Comparing the vertices of the models ...", this); });
            $(document).on("click", "#v_unique_btn", function() { busy(true, "Looking for the vertices that only one model has ...", this); });
-           $(document).on("click", "#v_rep_words", function() { busy(true, "Writing the vertices in words ..."); });
+           $(document).on("click", "#v_mode_group button", function() {
+             var m = $(this).data("mode");
+             if ($(this).hasClass("active")) return;
+             busy(true, m === "both" ? "Drawing the tables side by side ..." : m === "words" ? "Writing the vertices in words ..." : "Writing the vertices as numbers ...");
+             $("#v_mode_group button").removeClass("active"); $(this).addClass("active");
+             Shiny.setInputValue("v_rep_words", m === "words");
+             Shiny.setInputValue("v_rep_both", m === "both");
+           });
            $(document).on("shiny:idle", function() { busy(false); });
+         })();
+         // numbers and words side by side: when both tables are wider than the card (many probabilities), they shrink to fit
+         (function() {
+           function fit() {
+             $(".fairy-v-both").each(function() {
+               var el = this; el.style.zoom = 1;
+               var par = el.parentElement, cs = getComputedStyle(par);
+               var card = el.closest(".model-card"), wrap = document.getElementById("v_rep");
+               var chrome = card.getBoundingClientRect().width - par.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+               var room = Math.min(wrap.clientWidth, document.documentElement.clientWidth - wrap.getBoundingClientRect().left - 16);
+               var avail = room - chrome - 8;
+               var need = el.scrollWidth;
+               el.style.zoom = Math.max(0.35, Math.min(1, Math.max(avail, 1) / Math.max(need, 1)));
+             });
+           }
+           window.fairyVFit = fit;
+           setInterval(function() { if (document.querySelector(".fairy-v-both")) fit(); }, 700);
+           $(document).on("draw.dt init.dt shiny:value shiny:idle shiny:recalculated", function() { setTimeout(fit, 60); setTimeout(fit, 700); });
+           $(window).on("resize", function() { setTimeout(fit, 60); });
+           $(document).on("mouseup", function() { setTimeout(fit, 120); });
          })();
          $(document).on("length.dt", function(e, settings, len) { if ($(settings.nTable).closest("#v_rep").length) window.fairyVLen = len; });
          $(document).on("click", "#v_unique_btn", function() {
@@ -9254,7 +9699,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
       "Plot Edge Cases",
       sidebarPanel(
         class = "fairy-sidebar",
-        style = "position:sticky;top:70px;width:inherit;",
+        style = "position:sticky;top:70px;width:inherit;z-index:30;",
         width = 2,
         fluidRow(
           column(12,
@@ -9285,7 +9730,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
       "Plot Polytope(s)",
       sidebarPanel(
         class = "fairy-sidebar",
-        style = "position:sticky;top:70px;width:inherit;",
+        style = "position:sticky;top:70px;width:inherit;z-index:30;",
         width = 2,
         # Which models to overlay used to be a free-text box of
         # semicolon-separated names (m1;m2;m3) plus a minus/plus pair to
@@ -9481,8 +9926,9 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
               if (/^(text|tspan)$/.test(src.tagName.toLowerCase())) { dst.style.setProperty('stroke', 'none'); dst.style.setProperty('font-family', 'helvetica'); dst.setAttribute('font-family', 'helvetica'); dst.style.setProperty('font-weight', parseInt(cs.fontWeight, 10) >= 600 ? 'bold' : 'normal'); }
               for (var i = 0; i < src.children.length; i++) inlineStyles(src.children[i], dst.children[i]);
             }
-            function makePdf() {
-              var svg = document.querySelector('#fairy_items_diagram svg');
+            function makePdf(opt) {
+              opt = opt || {};
+              var svg = document.querySelector(opt.svg || '#fairy_items_diagram svg');
               if (!svg) return;
               var r = svg.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height), pad = 24;
               var copy = svg.cloneNode(true);
@@ -9526,19 +9972,27 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
               copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); copy.setAttribute('width', w); copy.setAttribute('height', h);
               // the standard PDF font has no 'almost equal' sign: a tilde stands in for it
               var APX = new RegExp(String.fromCharCode(8776), 'g');
-              [].forEach.call(copy.querySelectorAll('text, tspan'), function(tx) { if (tx.children.length === 0 && tx.textContent.indexOf(String.fromCharCode(8776)) >= 0) tx.textContent = tx.textContent.replace(APX, '~'); });
+              var GE = new RegExp(String.fromCharCode(8805), 'g'), LE = new RegExp(String.fromCharCode(8804), 'g');   // no >= or <= glyph either
+              [].forEach.call(copy.querySelectorAll('text, tspan'), function(tx) { if (tx.children.length === 0) tx.textContent = tx.textContent.replace(APX, '~').replace(GE, '>=').replace(LE, '<='); });
               // the legend goes below the picture (drawn as shapes and text: the standard PDF fonts have no bullet or arrow glyphs)
               var NS = 'http://www.w3.org/2000/svg', vb = (copy.getAttribute('viewBox') || ('0 0 ' + w + ' ' + h)).split(/[ ,]+/).map(Number), f = vb[2] / w;
               h = Math.round(vb[3] / f);   // height of the drawing itself (the element can be taller than it when it is letterboxed)
-              var ents = [].filter.call(document.querySelectorAll('#fairy_items_legend span'), function(sp) { return sp.style.display !== 'none'; }).map(function(sp) {
+              var ents = [].filter.call(document.querySelectorAll(opt.legend || '#fairy_items_legend span'), function(sp) { return sp.style.display !== 'none'; }).map(function(sp) {
                 var b = sp.querySelector('b'), sym = b ? b.textContent.replace(/\\s/g, '') : '';
-                return { sym: sym, col: b ? getComputedStyle(b).color : '#667085', txt: sp.textContent.replace(b ? b.textContent : '', '').replace(APX, '~').trim() };
+                return { sym: sym, col: b ? getComputedStyle(b).color : '#667085', txt: sp.textContent.replace(b ? b.textContent : '', '').replace(APX, '~').replace(GE, '>=').replace(LE, '<=').trim() };
               });
-              var u = 1.6, W = w / u, x0 = 10, y0 = 16, lx = x0, ly = y0, items = [];   // the legend is drawn 1.6x larger than on screen: it has to stay readable on a slide
+              if (opt.extra) ents = ents.concat([].map.call(document.querySelectorAll(opt.extra), function(d) { return { sym: '', col: '#667085', txt: (d.hasAttribute('data-row') ? d.lastElementChild.textContent : d.textContent).replace(GE, '>=').replace(LE, '<='), badge: d.hasAttribute('data-row') ? d.getAttribute('data-row') : null, br: true }; }));
+              var u = opt.u || 1.6, W = w / u, x0 = 10, y0 = 16, lx = x0, ly = y0, items = [];   // the legend is drawn 1.6x larger than on screen: it has to stay readable on a slide
               ents.forEach(function(en) {
-                var wd = 24 + en.txt.length * 4.9 + 14;
-                if (lx > x0 && lx + wd > W - 10) { lx = x0; ly += 22; }
+                // a long text is broken into lines of its own
+                var maxc = Math.max(20, Math.floor((W - 2 * x0 - 34) / 4.9)), cur = '';
+                en.lines = [];
+                en.txt.split(' ').forEach(function(wd_) { if (cur && (cur + ' ' + wd_).length > maxc) { en.lines.push(cur); cur = wd_; } else cur = (cur + ' ' + wd_).trim(); });
+                en.lines.push(cur);
+                var wd = en.lines.length > 1 ? W - 20 : 24 + en.txt.length * 4.9 + 14;
+                if (lx > x0 && (en.br || en.lines.length > 1 || lx + wd > W - 10)) { lx = x0; ly += (en.badge ? 17 : 22); }
                 items.push({ en: en, x: lx, y: ly }); lx += wd;
+                if (en.lines.length > 1) { ly += (en.lines.length - 1) * 12; lx = W; }
               });
               var legH = ents.length ? Math.round((ly + 14) * u) : 0;
               copy.setAttribute('height', h + legH); copy.setAttribute('viewBox', vb[0] + ' ' + vb[1] + ' ' + vb[2] + ' ' + (vb[3] + legH * f));
@@ -9549,13 +10003,15 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
               items.forEach(function(it) {
                 var en = it.en, cx = it.x + 6, cy = it.y;
                 if (en.sym.indexOf(String.fromCharCode(9679)) === 0) { var c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', cy - 3); c.setAttribute('r', 4); c.setAttribute('fill', en.col); g.appendChild(c); }
-                else if (en.sym.indexOf(String.fromCharCode(8594)) === 0) { var a = document.createElementNS(NS, 'path'); a.setAttribute('d', 'M' + (cx - 5) + ' ' + (cy - 3) + ' L' + (cx + 5) + ' ' + (cy - 3) + ' M' + (cx + 1) + ' ' + (cy - 7) + ' L' + (cx + 5) + ' ' + (cy - 3) + ' L' + (cx + 1) + ' ' + (cy + 1)); a.setAttribute('fill', 'none'); a.setAttribute('stroke', '#3a6df0'); a.setAttribute('stroke-width', 1.4); g.appendChild(a); }
+                else if (en.sym.indexOf(String.fromCharCode(8594)) === 0) { var a = document.createElementNS(NS, 'path'); a.setAttribute('d', 'M' + (cx - 5) + ' ' + (cy - 3) + ' L' + (cx + 5) + ' ' + (cy - 3) + ' M' + (cx + 1) + ' ' + (cy - 7) + ' L' + (cx + 5) + ' ' + (cy - 3) + ' L' + (cx + 1) + ' ' + (cy + 1)); a.setAttribute('fill', 'none'); a.setAttribute('stroke', opt.arrowCol ? en.col : '#3a6df0'); a.setAttribute('stroke-width', 1.4); g.appendChild(a); }
                 else if (en.sym.indexOf(String.fromCharCode(9675)) === 0) { var oc = document.createElementNS(NS, 'circle'); oc.setAttribute('cx', cx); oc.setAttribute('cy', cy - 3); oc.setAttribute('r', 4); oc.setAttribute('fill', '#ffffff'); oc.setAttribute('stroke', en.col); oc.setAttribute('stroke-width', 1.6); g.appendChild(oc); }
                 else if (en.sym.indexOf(String.fromCharCode(8230)) === 0) { [-5, 0, 5].forEach(function(dx) { var d = document.createElementNS(NS, 'circle'); d.setAttribute('cx', cx + dx); d.setAttribute('cy', cy - 1); d.setAttribute('r', 1.3); d.setAttribute('fill', '#667085'); g.appendChild(d); }); }
                 else if (en.sym === '=') { [-5, -1].forEach(function(dy) { var q = document.createElementNS(NS, 'path'); q.setAttribute('d', 'M' + (cx - 5) + ' ' + (cy + dy) + ' L' + (cx + 5) + ' ' + (cy + dy)); q.setAttribute('stroke', '#667085'); q.setAttribute('stroke-width', 1.5); g.appendChild(q); }); }
                 else if (en.sym) { var sq = document.createElementNS(NS, 'rect'); sq.setAttribute('x', cx - 4); sq.setAttribute('y', cy - 7); sq.setAttribute('width', 8); sq.setAttribute('height', 8); sq.setAttribute('rx', 2); sq.setAttribute('fill', '#ffffff'); sq.setAttribute('stroke', en.col); sq.setAttribute('stroke-width', 1.6); g.appendChild(sq); }
+                else if (en.badge) { var bc = document.createElementNS(NS, 'circle'); bc.setAttribute('cx', cx); bc.setAttribute('cy', cy - 3); bc.setAttribute('r', 5.5); bc.setAttribute('fill', '#593196'); g.appendChild(bc); var bt = document.createElementNS(NS, 'text'); bt.setAttribute('x', cx); bt.setAttribute('y', cy - 0.2); bt.setAttribute('text-anchor', 'middle'); bt.setAttribute('font-size', 7.5); bt.setAttribute('font-weight', 'bold'); bt.setAttribute('font-family', 'helvetica'); bt.setAttribute('fill', '#ffffff'); bt.textContent = en.badge; g.appendChild(bt); }
                 var t = document.createElementNS(NS, 'text'); t.setAttribute('x', cx + 10); t.setAttribute('y', cy); t.setAttribute('font-size', 10.5); t.setAttribute('font-family', 'helvetica'); t.setAttribute('fill', '#667085');
-                t.textContent = en.txt; g.appendChild(t);
+                t.textContent = en.lines[0]; g.appendChild(t);
+                for (var kk = 1; kk < en.lines.length; kk++) { var t2 = t.cloneNode(false); t2.setAttribute('y', cy + 12 * kk); t2.textContent = en.lines[kk]; g.appendChild(t2); }
               });
               copy.appendChild(g);
               h = h + legH;
@@ -9571,17 +10027,20 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                   var done = function() {
                     document.body.removeChild(host);
                     if (url) { doc.setFontSize(8); doc.setTextColor(26, 95, 180); doc.textWithLink('Restore these models in the Fairy app', pad, h + 2 * pad + 8, { url: url }); }
-                    doc.save('fairy-items.pdf');
+                    doc.save(opt.file || 'fairy-items.pdf');
                   };
                   var p = doc.svg(copy, { x: pad, y: pad, width: w, height: h });
                   if (p && p.then) p.then(done, function(e) { document.body.removeChild(host); alert('PDF failed: ' + e); }); else done();
                 };
                 window.fairyPdfLinkCb = build;
                 setTimeout(function() { build(null); }, 2500);
-                if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('fairy_pdf_link_req', Math.random(), { priority: 'event' }); else build(null);
+                if (!opt.nolink && window.Shiny && Shiny.setInputValue) Shiny.setInputValue('fairy_pdf_link_req', Math.random(), { priority: 'event' }); else build(null);
               });
             }
-            document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#fairy_items_pdf')) makePdf(); });
+            document.addEventListener('click', function(e) {
+              if (e.target.closest && e.target.closest('#fairy_items_pdf')) makePdf();
+              if (e.target.closest && e.target.closest('#labs_pic_pdf')) makePdf({ svg: '#labs_pic_host svg', legend: '#labs_pic_host .fairy-lg-ent', extra: '#labs_pic_host .fairy-nd-line', u: 1.1, arrowCol: true, nolink: true, file: 'fairy-labs.pdf' });
+            });
           })();
         ")),
         # the picture of the "Unpack across items" dialog can fill the window; the options of question 3 float in a
@@ -9831,12 +10290,12 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           # share their own row at the bottom of the stack.
           class = "fairy-primary-controls", `data-fab-layout` = "column",
           tags$span(class = "fairy-tooltip fairy-tooltip-left", style = "display:block;",
-            `data-tooltip` = paste0("Calculates the volume from the corner points of the model (up to ", EXACT_VOLUME_LIMIT_TXT, " in total; you can skip it); where it works, no algorithm is needed"),
+            `data-tooltip` = paste0("Calculates the volume from the corner points of the model (up to ", EXACT_VOLUME_LIMIT_TXT, " in total; you can skip it); where it works, no approximation is needed"),
             materialSwitch("EX", "Exact volume", value = TRUE, status = "primary", right = TRUE)
           ),
           tags$span(class = "fairy-tooltip fairy-tooltip-left", style = "display:block;",
-            `data-tooltip` = "Estimate the volume with algorithms for every model. Off: Cooling Bodies only runs for models whose exact volume was skipped or did not finish",
-            materialSwitch("ALG", "Algorithms", value = FALSE, status = "primary", right = TRUE)
+            `data-tooltip` = "Estimate the volume by approximation for every model. Off: Cooling Bodies only runs for models whose exact volume was skipped or did not finish",
+            materialSwitch("ALG", "Approximation", value = FALSE, status = "primary", right = TRUE)
           ),
           # the three algorithms only show while Algorithms is on (kept in step by the small script below, not by a conditionalPanel:
           # this block is moved around in the page and the panel lost its state there)
@@ -9858,10 +10317,10 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           ),
           tags$script(HTML("(function() { function syncAlg() { var a = document.getElementById('ALG'), d = document.getElementById('alg_sub'); if (a && d) d.style.display = a.checked ? '' : 'none'; } document.addEventListener('change', function(e) { if (e.target && e.target.id === 'ALG') syncAlg(); }); setInterval(syncAlg, 300); })();")),
           tags$div(class = "fairy-pars-hint",
-            "The exact volume is calculated first. It has a time limit and can be skipped; the algorithm then estimates the volume instead. ",
-            "With Algorithms on, the chosen algorithms run for every model as well."),
+            "The exact volume is calculated first. It has a time limit and can be skipped; the approximation then estimates the volume instead. ",
+            "With Approximation on, the chosen approximation algorithms run for every model as well."),
           div(class = "fairy-fab-action-row",
-            tags$span(class = "fairy-tooltip fairy-tooltip-left", `data-tooltip` = "Algorithm settings",
+            tags$span(class = "fairy-tooltip fairy-tooltip-left", `data-tooltip` = "Approximation settings",
               # Same square fairy-toolbar-iconbtn look Download uses
               # (and Input's Download/Upload both use) — was the round
               # jelly-pill style before, visually inconsistent with the
@@ -9948,6 +10407,19 @@ server <- shinyServer(function(input, output, session) {
   fairy_run_row <- function(name, kind = NULL, h = NULL, v = NULL) {
     msg <- Filter(Negate(is.null), list(name = as.character(name), kind = kind, h = h, v = v))
     session$sendCustomMessage("fairy_run_row", msg)
+  }
+  quiet_state <- new.env(); quiet_state$pars_wait <- FALSE
+  fairy_quiet_off <- function() { quiet_state$pars_wait <- FALSE; session$sendCustomMessage("fairy_quiet", list(on = FALSE)); del_sync(FALSE) }
+  # no window for the automatic runs; the quiet mode ends as soon as nothing has been running for a few seconds (and the Parsimony, if it is to be run again, was started)
+  fairy_quiet_on <- function(pars_again) {
+    quiet_state$pars_wait <- isTRUE(pars_again); session$sendCustomMessage("fairy_quiet", list(on = TRUE))
+    watch <- function(left, stable) {
+      busy <- isTRUE(isolate(v_state$active)) || isTRUE(isolate(ex$active)) || isTRUE(isolate(pv$active))
+      idle <- !busy && !isTRUE(quiet_state$pars_wait)
+      if (left <= 0 || (idle && stable >= 2)) return(fairy_quiet_off())
+      shinyjs::delay(1500, watch(left - 1, if (idle) stable + 1 else 0))
+    }
+    shinyjs::delay(2500, watch(80, 0))   # at most about two minutes
   }
   fairy_run_end <- function(note = "") session$sendCustomMessage("fairy_run_end", list(note = note))
   # the columns of the Parsimony run window (exact volume, one column per algorithm) and a state in one of them
@@ -10181,7 +10653,7 @@ server <- shinyServer(function(input, output, session) {
     ev <- substitute(event); hd <- substitute(handler); env <- parent.frame()
     observeEvent(
       eventExpr = ev,
-      handlerExpr = bquote(tryCatch(withCallingHandlers(.(hd), error = function(e) fairy_note_stack()), error = function(e) fairy_report_error(e, .(where)))),
+      handlerExpr = bquote(tryCatch(withCallingHandlers(.(hd), error = function(e) fairy_note_stack()), error = function(e) { if (identical(.(where), "go")) try(last_recomputed_snapshot(NULL), silent = TRUE); fairy_report_error(e, .(where)) })),
       event.quoted = TRUE, handler.quoted = TRUE, event.env = env, handler.env = env
     )
   }
@@ -10282,6 +10754,16 @@ server <- shinyServer(function(input, output, session) {
     showNotification(if (v_nolimit()) "\u2728 Fairy dust: no time limit for the V-representations (five quick clicks on the title switch it off again)." else paste0("The time limit is back (", V_REP_LIMIT %/% 60, " minutes)."),
                      type = "message", duration = 6)
   })
+  # the vertices already computed in the V-tab for a model, if they belong to its CURRENT H-representation (else NULL):
+  # the exact volume then does not enumerate them a second time
+  # hash of an H-representation by its numbers only: renaming the probabilities (the column names) must not make a calculation look new
+  h_content_hash <- function(h) { if (!is.null(h)) dimnames(h) <- NULL; rlang::hash(h) }
+  v_hkeys <- new.env()   # per model name: hash of the H-representation the stored vertices belong to (kept OUTSIDE v_reactive: other code converts every element of a V result)
+  v_vertices_for <- function(nm) {
+    v <- isolate(v_reactive[[nm]]); h <- isolate(h_reactive[[nm]]); hk <- get0(nm, envir = v_hkeys, inherits = FALSE)
+    if (is.null(v) || is.null(h) || is.null(hk) || !identical(hk, h_content_hash(h)) || is.null(v$output)) return(NULL)
+    v$output
+  }
   v_finish_models <- function(m, res) {
     h_cn <- colnames(isolate(h_reactive[[m]]))
     if (is.null(res) || nrow(data.frame(res)) == 0) {
@@ -10289,6 +10771,7 @@ server <- shinyServer(function(input, output, session) {
     } else {
       pn <- isolate(probs_reactive$value)
       colnames(res$output) <- if (!is.null(h_cn) && length(h_cn) == ncol(res$output)) h_cn else c("", "", pn[, 2])
+      assign(m, h_content_hash(isolate(h_reactive[[m]])), envir = v_hkeys)   # which H-representation these vertices belong to (see v_vertices_for)
       v_reactive[[m]] <- res
       fairy_run_row(m, v = "done")
     }
@@ -10482,6 +10965,12 @@ server <- shinyServer(function(input, output, session) {
   #     dialog's own Save handler (by occurrence index, not by text) to
   #     know which eq_tol_switch_/eq_tol_value_ ids to collect.
   equality_tolerances_reactive <- reactiveValues(value = list())
+  # tell the browser which models have an active tolerance (highlights their approximate-equality button)
+  observe({
+    tols <- equality_tolerances_reactive$value
+    on <- if (length(tols)) names(tols)[vapply(tols, function(v) any(!is.na(v) & v != 0), logical(1))] else character(0)
+    session$sendCustomMessage("fairy_eq_on", list(on = as.list(on)))
+  })
   # the equality clauses the saved tolerances belong to (same order as the tolerance vector), so a tolerance
   # follows its equality when the text is changed; NULL = assume the vector fits the current text
   equality_clause_keys <- reactiveValues(value = list())
@@ -10703,6 +11192,183 @@ server <- shinyServer(function(input, output, session) {
     mat
   }
 
+  # ---- Replication across labs: the model repeated for labs that do not all have every probability ----
+  # The shadow of a model on some of its probabilities (exact: Fourier-Motzkin elimination of the others on the H-representation, no vertices needed).
+  labs_project_h <- function(h, keep) {
+    n <- ncol(h) - 2L; keep <- sort(unique(keep))
+    if (identical(as.integer(keep), seq_len(n))) return(h)
+    out <- fm_project(h, setdiff(seq_len(n), keep))
+    if (is.null(out)) stop("The model has no allowed pattern, so it cannot be projected.")
+    colnames(out) <- c("", "", colnames(h)[2L + keep]); out
+  }
+  # The ticks of a labs spec fitted to the number of probabilities the base model has NOW (the model may have gained or lost
+  # probabilities since the labs row was made): a new probability counts as present in every lab, a dropped one is ignored.
+  labs_present_matrix <- function(labs, n) {
+    pres <- do.call(rbind, lapply(labs$present, function(v) { v <- as.logical(unlist(v)); out <- rep(TRUE, n); k <- min(n, length(v)); out[seq_len(k)] <- v[seq_len(k)]; out }))
+    if (any(rowSums(pres) == 0L)) stop("A lab has none of the probabilities the model has now: edit the labs row (the sliders button) and tick at least one for every lab.")
+    pres
+  }
+  # ---- the picture of a labs model (shown in the enlarged card): drawn from the exact H-representation ----
+  # The comparisons of an H-representation that can be drawn as arrows (one side a single probability, the other side up to four
+  # probabilities with weights, no constant), and the rows that cannot (equalities, constants, other shapes). The trivial bounds
+  # 0 <= p <= 1 are neither.
+  labs_pairs_split <- function(hn) {
+    A <- hn[, -(1:2), drop = FALSE]; pairs <- list(); skipped <- list(); bounds <- list(); sumbounds <- list()
+    frac_s <- function(v) tryCatch(frac_str(v), error = function(e) format(round(v, 3)))
+    for (r in seq_len(nrow(hn))) {
+      nz <- which(abs(A[r, ]) > 1e-12); b <- hn[r, 2]; eq <- hn[r, 1] == 1
+      if (length(nz) == 0) next
+      if (!eq && length(nz) == 1 && ((abs(b) < 1e-12 && A[r, nz] > 0) || (abs(b - 1) < 1e-12 && A[r, nz] < 0 && abs(abs(A[r, nz]) - 1) < 1e-12))) next
+      if (length(nz) == 1) {   # a bound on one probability (p3 >= 0.2): written at the row of that probability
+        cfv <- -A[r, nz]
+        bounds[[length(bounds) + 1L]] <- list(i = as.integer(nz - 1L), op = if (eq) "=" else if (cfv > 0) "<=" else ">=", v = round(b / cfv, 6))
+        next
+      }
+      if (length(nz) >= 2 && length(nz) <= 5 && (all(A[r, nz] > 0) || all(A[r, nz] < 0)) && (eq || abs(b) > 1e-12)) {
+        # a sum against a number (p4 + p5 >= 0.6): drawn as a sum row carrying the bound
+        sg_ <- if (A[r, nz[1]] > 0) 1 else -1; w_ <- abs(A[r, nz]); c0 <- w_[1]
+        sumbounds[[length(sumbounds) + 1L]] <- list(idx = as.integer(nz - 1L), w = vapply(w_ / c0, function(v) if (abs(v - 1) < 1e-9) "1" else frac_s(v), character(1)),
+          op = if (eq) "=" else if (sg_ > 0) ">=" else "<=", v = round(if (eq) -sg_ * b / c0 else if (sg_ > 0) -b / c0 else b / c0, 6), row = hn[r, ])
+        next
+      }
+      hi <- nz[A[r, nz] > 0]; lo <- nz[A[r, nz] < 0]
+      ok <- !eq && length(hi) >= 1 && length(lo) >= 1
+      if (ok && length(nz) == 2) {
+        ratio <- abs(A[r, lo]) / A[r, hi]
+        pairs[[length(pairs) + 1L]] <- list(as.integer(hi - 1L), as.integer(lo - 1L), if (abs(ratio - 1) < 1e-9) "" else frac_s(ratio), "", "", round(-b / A[r, hi], 6))
+      } else if (ok && length(nz) <= 5 && (length(hi) == 1 || length(lo) == 1)) {
+        sg <- if (length(hi) == 1) hi else lo
+        wv <- function(ix) vapply(abs(A[r, ix]) / abs(A[r, sg]), function(v) if (abs(v - 1) < 1e-9) "1" else frac_s(v), character(1))
+        pairs[[length(pairs) + 1L]] <- list(as.integer(hi - 1L), as.integer(lo - 1L), "", if (length(hi) > 1L) wv(hi) else "", if (length(lo) > 1L) wv(lo) else "", round(-b / abs(A[r, sg]), 6))
+      } else skipped[[length(skipped) + 1L]] <- hn[r, ]
+    }
+    list(pairs = unique(pairs), skipped = skipped, bounds = bounds, sumbounds = sumbounds)
+  }
+  # a row b + a.p >= 0 (or = 0) as plain text "2*p1 + p2 <= p3 + 0.3"
+  labs_row_plain <- function(row, nm) {
+    cf <- -row[-(1:2)]; b <- row[2]; eq <- row[1] == 1
+    nzc <- which(abs(cf) > 1e-12)
+    if (length(nzc) == 1) {   # a bound on one probability: p3 >= 0.2
+      v <- format(round(b / cf[nzc], 6), trim = TRUE, scientific = FALSE)
+      return(paste0(nm[nzc], if (eq) " = " else if (cf[nzc] > 0) " <= " else " >= ", v))
+    }
+    for (mult in 1:120) if (all(abs(cf * mult - round(cf * mult)) < 1e-9) && abs(b * mult - round(b * mult)) < 1e-9) break
+    cf <- round(cf * mult); b <- round(b * mult)
+    term <- function(cc, j) if (abs(cc) == 1) nm[j] else paste0(abs(cc), "*", nm[j])
+    pos <- which(cf > 0); neg <- which(cf < 0)
+    lhs <- if (length(pos)) paste(vapply(pos, function(j) term(cf[j], j), character(1)), collapse = " + ") else "0"
+    rhs <- if (length(neg)) paste(vapply(neg, function(j) term(cf[j], j), character(1)), collapse = " + ") else ""
+    if (!nzchar(rhs)) rhs <- as.character(b / mult) else if (b != 0) rhs <- paste0(rhs, if (b > 0) " + " else " - ", abs(b) / mult)
+    paste0(lhs, if (eq) " = " else " <= ", rhs)
+  }
+  labs_picture_json <- function(h_base, spec) {
+    pn <- vapply(colnames(h_base)[-(1:2)], plain_p_name, character(1)); n <- length(pn)
+    present <- labs_present_matrix(spec$labs, n); r <- nrow(present)
+    base <- labs_pairs_split(q2d(h_base))
+    notd <- vapply(base$skipped, function(rw) labs_row_plain(rw, unname(pn)), character(1))
+    proj <- list(); lab_bounds <- list()
+    for (l in seq_len(r)) {
+      keep <- which(present[l, ]); if (length(keep) == n || length(keep) == 0) next
+      sp <- labs_pairs_split(q2d(labs_project_h(h_base, keep)))
+      bkey <- function(bl, ix) vapply(bl, function(b) paste(ix[b$i + 1L], b$op, b$v), character(1))
+      new_b <- Filter(function(b) !(paste(keep[b$i + 1L], b$op, b$v) %in% bkey(base$bounds, seq_len(n))), sp$bounds)
+      # a bound that only follows for this lab (a lab without a probability) is written at the dot of that lab
+      lab_bounds <- c(lab_bounds, lapply(new_b, function(b) list(lab = l - 1L, i = as.integer(keep[b$i + 1L] - 1L), op = b$op, v = b$v)))
+      base_sb <- vapply(base$sumbounds, function(b) labs_row_plain(b$row, unname(pn)), character(1))
+      own_sb <- vapply(sp$sumbounds, function(b) labs_row_plain(b$row, unname(pn[keep])), character(1))
+      own_sb <- own_sb[!own_sb %in% base_sb]
+      notd <- c(notd, if (length(own_sb)) paste0("lab ", l, ": ", own_sb) else character(0))
+      proj[[as.character(l - 1L)]] <- lapply(sp$pairs, function(p) { p[[1]] <- as.integer(keep[p[[1]] + 1L] - 1L); p[[2]] <- as.integer(keep[p[[2]] + 1L] - 1L); p })
+      own <- vapply(sp$skipped, function(rw) labs_row_plain(rw, unname(pn[keep])), character(1))
+      own <- own[!own %in% notd]    # a row that is the same as in the model is listed once
+      notd <- c(notd, if (length(own)) paste0("lab ", l, ": ", own) else character(0))
+    }
+    ev0 <- suppressWarnings(max(c(0, as.numeric(spec$eps_per_param)), na.rm = TRUE)); if (!is.finite(ev0)) ev0 <- 0
+    as.character(jsonlite::toJSON(list(pn = unname(pn), present = lapply(seq_len(r), function(l) as.list(present[l, ])), type = spec$factor_types[1], eps = ev0,
+      unit = if (identical(spec$labs$kind, "items")) "replicate" else "lab", pairs = base$pairs, bounds = base$bounds, labBounds = lab_bounds, sumBounds = lapply(base$sumbounds, function(b) b[c("idx", "w", "op", "v")]), proj = proj, notDrawn = as.list(unname(notd))), auto_unbox = TRUE, null = "null"))
+  }
+  # the picture of a labs model as UI: a host div carrying the data, and the script that draws it (the exact H-representation of the
+  # base model is needed, so before the first Go there is only a hint)
+  labs_picture_tags <- function(h_base, spec) {
+    if (is.null(h_base)) return(tags$p(class = "text-muted", style = "font-size:12.5px; margin:4px 0;", "Press Go once for the base model; the picture appears here after that."))
+    pj <- tryCatch(labs_picture_json(h_base, spec), error = function(e) { message("labs picture error: ", conditionMessage(e)); NULL })
+    if (is.null(pj)) return(tags$p(class = "text-muted", style = "font-size:12.5px; margin:4px 0;", "No picture for this model."))
+    tagList(
+      # the same icon button as on the picture of "Unpack across items", in the top right corner
+      tags$style(HTML("#labs_pic_wrap { position:relative; } #labs_pic_pdf { position:absolute; top:4px; right:4px; z-index:3; width:26px; height:26px; padding:0; display:flex; align-items:center; justify-content:center; border:0; border-radius:6px; background:transparent; color:var(--fairy-text-muted, #667085); cursor:pointer; } #labs_pic_pdf:hover { background:color-mix(in srgb, var(--fairy-primary, #3a6df0) 18%, transparent); color:var(--fairy-primary, #3a6df0); }")),
+      tags$div(id = "labs_pic_wrap",
+        tags$button(id = "labs_pic_pdf", type = "button", title = "Download the picture as PDF (for slides, papers)", `aria-label` = "Download the picture as PDF",
+          HTML("<svg width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10'/></svg>")),
+        tags$div(id = "labs_pic_host", `data-pic` = pj, style = "margin:2px auto; max-width:460px;")),
+      tags$script(HTML("(function() { var h = document.getElementById('labs_pic_host'); if (!h || !window.fairyLabsPicture) return; var cfg = JSON.parse(h.getAttribute('data-pic')); h.textContent = ''; var a = document.createElement('div'), b = document.createElement('div'); b.style.cssText = 'margin-top:10px; display:flex; flex-wrap:wrap; gap:2px 14px; justify-content:center; text-align:center; font-size:12px; line-height:1.7; color:var(--fairy-text-muted);'; h.appendChild(a); h.appendChild(b); window.fairyLabsPicture(a, b, cfg); })();")))
+  }
+  # H-representation of the lab model, on the full grid of columns (lab by lab, probability by probability, as for every other
+  # unpacked model): a probability a lab does not have stays in the model as a free parameter (only 0 <= p <= 1), which changes
+  # neither the volume nor the largest possible Bayes factor.
+  build_labs_h <- function(h_base, spec) {
+    type <- spec$factor_types[1]
+    h_num <- q2d(h_base); n <- ncol(h_base) - 2L
+    present <- labs_present_matrix(spec$labs, n)
+    h_num <- q2d(h_base); p_names <- colnames(h_base)[-(1:2)]; n <- length(p_names); r <- nrow(present)
+    stopifnot(ncol(present) == n, all(rowSums(present) > 0))
+    tc <- 2L + r * n; col <- function(l, i) 2L + (l - 1L) * n + i
+    rows <- list(); add <- function(rw) rows[[length(rows) + 1L]] <<- rw
+    bound <- function(c_) { up <- numeric(tc); up[2] <- 1; up[c_] <- -1; lo <- numeric(tc); lo[c_] <- 1; add(up); add(lo) }
+    for (l in seq_len(r)) for (i in which(!present[l, ])) bound(col(l, i))      # the free parameters
+    used <- which(colSums(present) > 0L)
+    if (type == "joint") {
+      for (l in seq_len(r)) {
+        S <- which(present[l, ]); pr <- q2d(labs_project_h(h_base, S))
+        for (k in seq_len(nrow(pr))) { rw <- numeric(tc); rw[1:2] <- pr[k, 1:2]; rw[col(l, S)] <- pr[k, -(1:2)]; add(rw) }
+      }
+    } else if (type == "substitutable") {
+      pool <- list()
+      for (l in seq_len(r)) {
+        S <- which(present[l, ]); pr <- q2d(labs_project_h(h_base, S))
+        for (k in seq_len(nrow(pr))) { a <- numeric(n); a[S] <- pr[k, -(1:2)]; pool[[paste(pr[k, 1], pr[k, 2], paste(a, collapse = ","))]] <- c(pr[k, 1:2], a) }
+      }
+      if (any(vapply(pool, function(x) x[1] == 1, logical(1)))) stop("Substitutable replication needs a model without equality constraints (turn the equalities into approximate ones first).")
+      for (pw in pool) {
+        a_ <- pw[-(1:2)]; S <- which(a_ != 0)
+        choices <- lapply(S, function(i) which(present[, i]))
+        if (any(lengths(choices) == 0L)) next
+        combos <- as.matrix(expand.grid(choices, KEEP.OUT.ATTRS = FALSE))
+        for (kk in seq_len(nrow(combos))) { rw <- numeric(tc); rw[1:2] <- c(0, pw[2]); rw[col(combos[kk, ], S)] <- a_[S]; add(rw) }
+      }
+    } else if (type == "identical") {
+      eps <- suppressWarnings(max(c(0, as.numeric(spec$eps_per_param)), na.rm = TRUE)); if (!is.finite(eps)) eps <- 0
+      if (eps == 0) {
+        pr <- q2d(labs_project_h(h_base, used)); first <- vapply(used, function(i) which(present[, i])[1], integer(1))
+        for (k in seq_len(nrow(pr))) { rw <- numeric(tc); rw[1:2] <- pr[k, 1:2]; for (jj in seq_along(used)) rw[col(first[jj], used[jj])] <- pr[k, 2L + jj]; add(rw) }
+        for (jj in seq_along(used)) for (l in setdiff(which(present[, used[jj]]), first[jj])) {
+          rw <- numeric(tc); rw[1] <- 1; rw[col(first[jj], used[jj])] <- 1; rw[col(l, used[jj])] <- -1; add(rw)
+        }
+      } else {
+        # approximately identical: the model holds in every lab (symmetric: no lab is the reference), and any two labs differ by at most eps
+        for (l in seq_len(r)) {
+          S <- which(present[l, ]); pr <- q2d(labs_project_h(h_base, S))
+          for (k in seq_len(nrow(pr))) { rw <- numeric(tc); rw[1:2] <- pr[k, 1:2]; rw[col(l, S)] <- pr[k, -(1:2)]; add(rw) }
+        }
+        for (i in used) { ls <- which(present[, i]); if (length(ls) < 2L) next
+          for (a in seq_len(length(ls) - 1L)) for (b in (a + 1L):length(ls)) for (sg in c(1, -1)) {
+            rw <- numeric(tc); rw[2] <- eps; rw[col(ls[a], i)] <- sg; rw[col(ls[b], i)] <- -sg; add(rw)
+          }
+        }
+      }
+    } else {   # average over the labs that have the probability
+      pr <- q2d(labs_project_h(h_base, used)); cnt <- colSums(present)
+      for (k in seq_len(nrow(pr))) {
+        rw <- numeric(tc); rw[1:2] <- pr[k, 1:2]
+        for (jj in seq_along(used)) { j <- used[jj]; for (l in which(present[, j])) rw[col(l, j)] <- pr[k, 2L + jj] / cnt[j] }
+        add(rw)
+      }
+      for (l in seq_len(r)) for (i in which(present[l, ])) bound(col(l, i))
+    }
+    mat <- unique(do.call(rbind, rows))
+    colnames(mat) <- c("", "", unlist(lapply(seq_len(r), function(l) items_superscript(p_names, "lab", l))))
+    mat
+  }
+
   # Fully general per-factor H-rep builder for the "Repeated items" modal's
   # combined mode, where each probability picks its own type. Each
   # factor's grid strategy (joint/fully-crossed,
@@ -10910,7 +11576,19 @@ server <- shinyServer(function(input, output, session) {
   # them for display purposes only — the raw name is still what's passed
   # into build_items_h_core for column-name generation, where it DOES
   # get properly MathJax-rendered.
-  plain_p_name <- function(nm) gsub("[_{}]", "", nm)
+  # LaTeX names (P^{\looparrowright}_{C}) become readable text for the places that cannot typeset: the symbols as characters, the rest of the markup dropped
+  plain_p_name <- function(nm) {
+    for (k in names(LATEX_SYMBOLS)) nm <- gsub(paste0("\\\\", k, "(?![A-Za-z])"), LATEX_SYMBOLS[[k]], nm, perl = TRUE)
+    nm <- gsub("\\\\", "", nm)
+    nm <- gsub("\\^\\{([^{}]*)\\}", "\\1", nm, perl = TRUE)
+    nm <- gsub("\\^([^{}_ ])", "\\1", nm, perl = TRUE)
+    nm <- gsub("_\\{([^{}]*)\\}", "_\\1", nm, perl = TRUE)
+    gsub("[{}]", "", nm)
+  }
+  LATEX_SYMBOLS <- list(looparrowright = "\u21ac", looparrowleft = "\u21ab", heartsuit = "\u2661", spadesuit = "\u2660", clubsuit = "\u2663", diamondsuit = "\u2662",
+    alpha = "\u03b1", beta = "\u03b2", gamma = "\u03b3", delta = "\u03b4", epsilon = "\u03b5", theta = "\u03b8", lambda = "\u03bb", mu = "\u03bc", pi = "\u03c0", sigma = "\u03c3", tau = "\u03c4", phi = "\u03c6", omega = "\u03c9")
+  # the same name for HTML: typeset when it is LaTeX, plain otherwise (so ordinary names like p1 stay as they are)
+  latex_p_name <- function(nm) if (grepl("[\\\\^_]", nm)) withMathJax(tags$span(HTML(paste0("\\(", nm, "\\)")))) else nm
 
   # Member tolerances for factor `fi`, in that factor's own member order
   # (matching how build_items_h_mixed iterates them) — eps_per_param is a
@@ -10929,7 +11607,24 @@ server <- shinyServer(function(input, output, session) {
   # Probabilities that are not grouped (own factor) with the same count and
   # kind are listed together; a group keeps its own segment. One function
   # for every place that builds the name, so they always match.
-  items_tag_string <- function(factors, factor_types, param_factors, eps_per_param) {
+  items_tag_string <- function(factors, factor_types, param_factors, eps_per_param, labs = NULL) {
+    # replication across labs: "3 labs \u00b7 joint (lab 2 without p2; lab 3 without p1, p3)"
+    if (!is.null(labs) && identical(labs$kind, "items")) {
+      # replication across units: "units p1\u00d73, p2\u00d75 \u00b7 joint"
+      pn <- vapply(names(param_factors), plain_p_name, character(1)); cnt <- as.integer(unlist(labs$counts))
+      ev0 <- suppressWarnings(max(c(0, as.numeric(eps_per_param)), na.rm = TRUE))
+      return(paste0("units ", paste0(pn[seq_along(cnt)], "\u00d7", cnt, collapse = ", "), " \u00b7 ", factor_types[1],
+        if (identical(factor_types[1], "identical") && is.finite(ev0) && ev0 > 0) paste0(" \u00b1", as.character(round(ev0, 4))) else ""))
+    }
+    if (!is.null(labs)) {
+      pn <- vapply(names(param_factors), plain_p_name, character(1))
+      pres <- do.call(rbind, lapply(labs$present, function(v) as.logical(unlist(v))))
+      lnames <- as.character(unlist(labs$names)); if (length(lnames) != nrow(pres)) lnames <- paste0("lab ", seq_len(nrow(pres)))
+      gaps <- vapply(seq_len(nrow(pres)), function(l) if (all(pres[l, ])) "" else paste0(lnames[l], " without ", paste(pn[!pres[l, ]], collapse = ", ")), character(1))
+      gaps <- gaps[nzchar(gaps)]
+      ev0 <- suppressWarnings(max(c(0, as.numeric(eps_per_param)), na.rm = TRUE))
+      return(paste0(nrow(pres), " labs \u00b7 ", factor_types[1], if (identical(factor_types[1], "identical") && is.finite(ev0) && ev0 > 0) paste0(" \u00b1", as.character(round(ev0, 4))) else "", if (length(gaps)) paste0(" (", paste(gaps, collapse = "; "), ")") else ""))
+    }
     segs <- lapply(seq_along(factors), function(fi) {
       members <- names(param_factors)[param_factors == fi]
       if (length(members) == 0) members <- factors[[fi]]$name
@@ -10976,7 +11671,7 @@ server <- shinyServer(function(input, output, session) {
     base_m  <- spec$base
     factors <- spec$factors
     if (is.null(base_m) || nchar(base_m) == 0 || length(factors) == 0) return(character(0))
-    factor_tag <- items_tag_string(factors, spec$factor_types, spec$param_factors, spec$eps_per_param)
+    factor_tag <- items_tag_string(factors, spec$factor_types, spec$param_factors, spec$eps_per_param, labs = spec$labs)
     paste0(base_m, " [", factor_tag, "]")
   }
 
@@ -11025,8 +11720,8 @@ server <- shinyServer(function(input, output, session) {
         "No results yet. Click ", strong("Go"), " above (or press ⌘/Ctrl+Enter) to see volumes here."
       ),
       p(style = "margin:6px 0 0 0; font-size:12.5px;",
-        "Next to Go you can switch the exact volume and the algorithms on or off (switch on Algorithms to choose Cooling Bodies, ",
-        "Cooling Gaussian or Sequence of Balls), and adjust the algorithm settings (gear icon) before you start."
+        "Next to Go you can switch the exact volume and the approximation on or off (switch on Approximation to choose Cooling Bodies, ",
+        "Cooling Gaussian or Sequence of Balls), and adjust the approximation settings (gear icon) before you start."
       )
     )
   })
@@ -11053,6 +11748,26 @@ server <- shinyServer(function(input, output, session) {
     if (is.null(h) || !is.matrix(h)) return(NULL)
     hn <- tryCatch(if (is.character(h)) q2d(h) else h, error = function(e) NULL)
     if (is.null(hn) || ncol(hn) < 4) return(NULL)
+    A <- hn[, -(1:2), drop = FALSE]; pairs <- list()
+    for (r in seq_len(nrow(hn))) {
+      if (hn[r, 1] != 0 || abs(hn[r, 2]) > 1e-12) next
+      nz <- which(abs(A[r, ]) > 1e-12)
+      hi <- nz[A[r, nz] > 0]; lo <- nz[A[r, nz] < 0]
+      if (length(nz) == 2 && length(hi) == 1 && length(lo) == 1) {
+        ratio <- abs(A[r, lo]) / A[r, hi]
+        lab <- if (abs(ratio - 1) < 1e-9) "" else tryCatch(frac_str(ratio), error = function(e) format(round(ratio, 3)))
+        pairs[[length(pairs) + 1L]] <- list(as.integer(hi - 1L), as.integer(lo - 1L), lab)
+      } else if (length(nz) %in% 3:5 && length(hi) >= 1 && length(lo) >= 1 && (length(hi) == 1 || length(lo) == 1)) {
+        # a (weighted) sum on one side, e.g. 2 * p1 + p2 > p3: weights relative to the single probability
+        sg <- if (length(hi) == 1) hi else lo
+        wv <- function(ix) vapply(abs(A[r, ix]) / abs(A[r, sg]), function(v) if (abs(v - 1) < 1e-9) "1" else tryCatch(frac_str(v), error = function(e) format(round(v, 3))), character(1))
+        pairs[[length(pairs) + 1L]] <- list(as.integer(hi - 1L), as.integer(lo - 1L), "",
+                                            if (length(hi) > 1L) wv(hi) else "", if (length(lo) > 1L) wv(lo) else "")
+      }
+    }
+    unique(pairs)
+  }
+  items_pairs_from_num <- function(hn) {
     A <- hn[, -(1:2), drop = FALSE]; pairs <- list()
     for (r in seq_len(nrow(hn))) {
       if (hn[r, 1] != 0 || abs(hn[r, 2]) > 1e-12) next
@@ -11242,6 +11957,13 @@ server <- shinyServer(function(input, output, session) {
       others <- c(others, txt)
     }
     list(sums = sums, others = as.list(unique(others)))
+  }
+  # the comparisons the labs picture draws: from the (non-redundant) H-representation, else as typed
+  labs_pairs_json <- function(model_name) {
+    pr <- items_pairs_for(model_name)
+    pr <- Filter(function(p) length(p) >= 2, pr %||% list())
+    if (length(pr) == 0) { pr2 <- items_spec_pairs(model_name); pr <- if (is.null(pr2)) list() else pr2 }
+    as.character(jsonlite::toJSON(pr, auto_unbox = TRUE))
   }
   items_pairs_json <- function(model_name) {
     pr <- items_spec_pairs(model_name)
@@ -12437,6 +13159,7 @@ server <- shinyServer(function(input, output, session) {
               });
             }
           }
+          if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('fairy_labs_pairs', function(msg) { window.fairyLabsPairs = (msg && msg.pairs) || []; });
           if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('fairy_items_pairs', function(msg) { window.fairyItemsPairs = (msg && msg.pairs) || null; window.fairyItemsConsts = (msg && msg.consts) || []; window.fairyItemsOthers = (msg && msg.others) || []; window.fairyItemsSums = (msg && msg.sums) || []; drawItemsDiagram(); });
           // Quick setup -> fills the per-probability rows (Group / Items / Model holds) under Advanced.
           var itemsApplying = false;
@@ -12565,6 +13288,256 @@ server <- shinyServer(function(input, output, session) {
     open_items_modal()
   })
 
+  # ---- The window "Replication across labs" ----
+  labs_modal_css <- paste(
+        ".modal-dialog:has(.fairy-labs-row) { width:min(1180px, 96vw); max-width:none; } .fairy-labs-picture-col { position:sticky; top:8px; align-self:flex-start; }",
+        "#labs_type .shiny-options-group { display:flex; flex-direction:column; gap:8px; } #labs_type, #labs_type .shiny-options-group { width:100%; max-width:none; }",
+        "#labs_type .radio { margin:0; border:1px solid var(--fairy-border, #dcdce6); border-radius:12px; padding:8px 12px; transition:background .12s, border-color .12s; }",
+        "#labs_type .radio label { width:100%; cursor:pointer; font-size:13px; line-height:1.4; }",
+        "#labs_type .radio:hover { background:rgba(106,72,200,.05); }",
+        "#labs_type .radio:has(input:checked) { border-color:#6a48c8; background:rgba(106,72,200,.09); box-shadow:0 0 0 1px #6a48c8 inset; }",
+        "#labs_table table { margin-bottom:0; width:100% !important; } #labs_table th:not(:first-child), #labs_table td:not(:first-child) { text-align:center; padding-left:2px !important; padding-right:2px !important; width:1%; } #labs_table td, #labs_table th { padding:3px 8px !important; vertical-align:middle !important; border-top:none !important; } #labs_table .form-group { margin:0; } #labs_table input[type=text] { height:30px; padding:2px 8px; } #labs_table .checkbox { margin:0; } #labs_table tbody tr:nth-child(odd) { background:rgba(128,128,150,.06); }",
+        "#fairy_labs_diagram { padding:2px 4px 0; } .fairy-labs-row { display:flex; flex-wrap:wrap; margin-bottom:14px; } .fairy-labs-row > [class*=col-] { display:flex; flex-direction:column; gap:12px; } .fairy-labs-preview { flex:1; } #fairy_labs_legend span { white-space:normal !important; } #labs_type .form-group, #labs_type { margin:0; } #labs_type .shiny-options-group { margin-top:6px; } .fairy-labs-card { flex:0 0 auto; border:1px solid var(--fairy-border, #e3e3ec); border-radius:14px; padding:12px 16px 14px; background:rgba(128,128,150,.035); min-width:0; } .fairy-labs-cap { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--fairy-text-muted); margin-bottom:8px; } .fairy-labs-card .form-group { margin-bottom:8px; } .fairy-labs-card label.control-label { font-size:12.5px; font-weight:600; margin-bottom:3px; } #labs_type > label.control-label { margin:8px 0 8px; }"
+  )
+  labs_state <- reactiveValues(tok = 0L, p_names = character(), present = NULL, names = NULL)
+  open_labs_modal <- function(prefill = NULL) {
+    model_choices <- get_name_models_reactive()
+    if (length(model_choices) == 0) { fairy_notify("No models", "Define at least one model first.", type = "info"); return() }
+    n_p_all <- isolate(counter$n)
+    p_names <- vapply(seq_len(n_p_all), function(i) {
+      nm <- trimws(isolate(input[[paste0("textin_name_", i)]]) %||% "")
+      if (nzchar(nm)) nm else paste0("p", i)
+    }, character(1))
+    present <- matrix(TRUE, 30L, length(p_names)); nms <- paste0("lab ", seq_len(30L))
+    if (!is.null(prefill)) for (l in seq_along(prefill$labs$present)) {
+      v <- as.logical(unlist(prefill$labs$present[[l]])); present[l, seq_along(v)[seq_along(v) <= ncol(present)]] <- v[seq_along(v) <= ncol(present)]
+      nms[l] <- as.character(unlist(prefill$labs$names))[l]
+    }
+    labs_state$present <- present; labs_state$names <- nms; labs_state$p_names <- p_names
+    labs_state$tok <- isolate(labs_state$tok) + 1L          # input ids of this window only: nothing of an earlier window is read again
+    n0 <- if (!is.null(prefill)) length(prefill$labs$present) else 2L
+    prefill_eps <- if (!is.null(prefill)) suppressWarnings(max(c(0, as.numeric(unlist(prefill$eps_per_param))), na.rm = TRUE)) else 0
+    showModal(modalDialog(
+      title = NULL, size = "l", class = "fairy-eq-tol-modal",
+      tags$div(class = "fairy-eq-tol-header", tags$strong(if (!is.null(prefill)) "Edit replication across labs" else "Replication across labs")),
+      tags$p(class = "fairy-eq-tol-help", "Several labs run the same model. Tick the probabilities each lab had; a lab without a probability follows the model projected onto the rest (p1 > p2 > p3 without p2 becomes p1 > p3). Below is a picture of the model (after Go has run once); it can also be opened from the row (diagram button)."),
+      tags$style(HTML(labs_modal_css)),
+      tags$div(class = "row fairy-labs-row",
+        column(6,
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "Labs"),
+            fluidRow(column(8, selectInput("labs_base", "Model", choices = model_choices, selected = prefill$base %||% model_choices[1], width = "100%")),
+                     column(4, numericInput("labs_n", "Number", value = n0, min = 2, max = 30, step = 1, width = "100%"))),
+            uiOutput("labs_table")),
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "How do the labs belong together?"),
+            radioButtons("labs_type", NULL, selected = if (!is.null(prefill)) prefill$factor_types[1] else "joint",
+              choiceNames = list(
+                HTML("<b>joint</b>: the model holds in every lab, the labs are independent"),
+                HTML("<b>substitutable</b>: the order also holds across labs (any lab against any lab)"),
+                HTML("<b>identical</b>: a probability has the same value in all labs"),
+                HTML("<b>average</b>: the model holds for each probability's average over the labs")),
+              choiceValues = c("joint", "substitutable", "identical", "average")),
+            conditionalPanel("input.labs_type == 'identical'",
+              tags$div(style = "display:flex; align-items:center; gap:8px; font-size:12.5px; margin-top:8px;",
+                "Labs may differ by up to",
+                tags$div(style = "width:84px;", numericInput("labs_eps", NULL, value = prefill_eps, min = 0, max = 1, step = 0.01, width = "84px")),
+                tags$span(class = "text-muted", "(0 = exactly equal)"))))),
+        column(6,
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "Picture"),
+            uiOutput("labs_picture")))),
+      footer = tagList(modalButton("Cancel"),
+        actionBttn("submit_labs", if (!is.null(prefill)) "Save" else "Add", style = "material-flat", color = "primary", size = "sm")),
+      easyClose = TRUE
+    ))
+  }
+  observeEvent(input$show_labs_modal, { active_items_edit(NULL); open_labs_modal() })
+  output$labs_picture <- renderUI({
+    base_m <- input$labs_base; tok <- labs_state$tok; pn <- labs_state$p_names
+    if (is.null(base_m) || !nzchar(base_m) || length(pn) == 0) return(NULL)
+    r <- suppressWarnings(as.integer(input$labs_n))[1]; if (length(r) == 0 || is.na(r) || r < 1L) r <- 2L; r <- min(r, 30L)
+    pres <- labs_state$present
+    present <- lapply(seq_len(r), function(l) vapply(seq_along(pn), function(i) {
+      b <- input[[paste0("labs_has_", tok, "_", l, "_", i)]]
+      if (!is.null(b)) isTRUE(b) else if (l <= nrow(pres)) isTRUE(pres[l, i]) else TRUE }, logical(1)))
+    if (any(!vapply(present, any, logical(1)))) return(tags$p(class = "text-muted", style = "font-size:12.5px; margin:4px 0;", "Every lab needs at least one probability."))
+    type <- input$labs_type %||% "joint"
+    eps_in <- suppressWarnings(as.numeric(input$labs_eps)); if (length(eps_in) == 0 || is.na(eps_in) || eps_in < 0) eps_in <- 0
+    spec <- list(labs = list(present = present), factor_types = type, eps_per_param = setNames(rep(if (identical(type, "identical")) min(eps_in, 1) else 0, length(pn)), pn))
+    labs_picture_tags(h_reactive[[base_m]], spec)
+  })
+  output$labs_table <- renderUI({
+    tok <- labs_state$tok
+    r <- suppressWarnings(as.integer(input$labs_n))[1]; if (length(r) == 0 || is.na(r) || r < 1L) r <- 2L; r <- min(r, 30L)
+    pn <- isolate(labs_state$p_names); pres <- isolate(labs_state$present); nms <- isolate(labs_state$names)
+    if (length(pn) == 0) return(NULL)
+    tags$div(style = "margin:4px 0 4px; overflow-x:auto; scrollbar-width:thin;",
+      tags$table(class = "table table-condensed", style = "width:auto; margin:0;",
+        tags$thead(tags$tr(tags$th("Lab"), lapply(pn, function(p) tags$th(style = "text-align:center;", latex_p_name(p))))),
+        tags$tbody(lapply(seq_len(r), function(l) tags$tr(
+          tags$td(textInput(paste0("labs_name_", tok, "_", l), NULL, value = nms[l], width = "96px")),
+          lapply(seq_along(pn), function(i) tags$td(style = "text-align:center; vertical-align:middle;",
+            checkboxInput(paste0("labs_has_", tok, "_", l, "_", i), NULL, value = isTRUE(pres[l, i]), width = "26px"))))))),
+      tags$div(class = "text-muted", style = "font-size:12px;", "A tick means: this lab has this parameter."))
+  })
+  # what is typed and ticked is kept (also when the number of labs changes)
+  observe({
+    tok <- labs_state$tok; if (tok == 0L) return()
+    pn <- isolate(labs_state$p_names); r <- suppressWarnings(as.integer(input$labs_n))[1]; if (length(r) == 0 || is.na(r)) return()
+    r <- min(max(r, 1L), 30L); pres <- isolate(labs_state$present); nms <- isolate(labs_state$names); changed <- FALSE
+    for (l in seq_len(r)) {
+      v <- input[[paste0("labs_name_", tok, "_", l)]]
+      if (!is.null(v) && !identical(v, nms[l])) { nms[l] <- v; changed <- TRUE }
+      for (i in seq_along(pn)) {
+        b <- input[[paste0("labs_has_", tok, "_", l, "_", i)]]
+        if (!is.null(b) && !identical(isTRUE(b), pres[l, i])) { pres[l, i] <- isTRUE(b); changed <- TRUE }
+      }
+    }
+    if (changed) { labs_state$present <- pres; labs_state$names <- nms }
+  })
+  # the end of the two windows (labs / items): the row is made or the edited one replaced
+  commit_labs_spec <- function(spec) {
+    base_m <- spec$base; type <- spec$factor_types[1]
+    tag <- items_tag_string(spec$factors, type, spec$param_factors, spec$eps_per_param, labs = spec$labs)
+    items_name <- paste0(base_m, " [", tag, "]"); description <- tag
+    edit_info <- isolate(active_items_edit())
+    if (!is.null(edit_info)) {
+      cur_specs <- isolate(mytable_items_reactive$value)
+      old_name <- items_spec_names(cur_specs[[edit_info$spec_idx]])
+      cur_specs[[edit_info$spec_idx]] <- spec
+      mytable_items_reactive$value <- cur_specs
+      vtab_carry(isolate(input[[paste0("textin_relations_name", edit_info$row_idx)]]), items_name, move = TRUE)
+      other_rows_old_name <- sum(vapply(setdiff(seq_len(isolate(counter_input$n)), edit_info$row_idx), function(k)
+        identical(isolate(input[[paste0("textin_relations_name", k)]]), old_name), logical(1)))
+      if (!identical(old_name, items_name) && other_rows_old_name == 0) purge_model_cache(old_name)
+      updateTextAreaInput(session, inputId = paste0("textin_relations_name", edit_info$row_idx), value = items_name)
+      mixture_model_flags$value[[as.character(edit_info$row_idx)]] <- description
+      session$sendCustomMessage("fairy_set_placeholder", list(id = paste0("textin_relations_", edit_info$row_idx), placeholder = description))
+      active_items_edit(NULL); removeModal(); return()
+    }
+    cur_specs <- isolate(mytable_items_reactive$value); if (is.null(cur_specs)) cur_specs <- list()
+    cur_specs[[length(cur_specs) + 1]] <- spec
+    mytable_items_reactive$value <- cur_specs
+    counter_items$n <- length(cur_specs)
+    n <- isolate(counter_input$n); new_n <- n + 1
+    pending_relations_restore(c(rep(NA_character_, n), ""))
+    pending_relations_name_restore(c(rep(NA_character_, n), items_name))
+    mixture_model_flags$value[[as.character(new_n)]] <- description
+    item_model_spec_idx$value[[as.character(new_n)]] <- length(cur_specs)
+    counter_input$n <- new_n
+    removeModal()
+  }
+  observeEvent(input$submit_labs, {
+    tok <- isolate(labs_state$tok); base_m <- input$labs_base
+    if (is.null(base_m) || !nzchar(base_m)) { removeModal(); return() }
+    r <- suppressWarnings(as.integer(input$labs_n))[1]; pn <- isolate(labs_state$p_names)
+    if (length(r) == 0 || is.na(r) || r < 2L) { fairy_notify("Replication across labs", "Use at least two labs.", type = "warning"); return() }
+    r <- min(r, 30L)
+    present <- lapply(seq_len(r), function(l) vapply(seq_along(pn), function(i) isTRUE(input[[paste0("labs_has_", tok, "_", l, "_", i)]]), logical(1)))
+    lab_names <- vapply(seq_len(r), function(l) { v <- trimws(input[[paste0("labs_name_", tok, "_", l)]] %||% ""); if (nzchar(v)) v else paste0("lab ", l) }, character(1))
+    empty <- which(!vapply(present, any, logical(1)))
+    if (length(empty) > 0) { fairy_notify("Replication across labs", paste0(lab_names[empty[1]], " has no probability ticked: every lab needs at least one."), type = "warning"); return() }
+    type <- input$labs_type %||% "joint"
+    eps_in <- suppressWarnings(as.numeric(input$labs_eps)); if (length(eps_in) == 0 || is.na(eps_in) || eps_in < 0) eps_in <- 0; eps_in <- min(eps_in, 1)
+    spec <- list(base = base_m, factors = list(list(name = "lab", n = r, list = "")), param_factors = setNames(rep(1L, length(pn)), pn),
+                 factor_types = type, eps_per_param = setNames(rep(if (identical(type, "identical")) eps_in else 0, length(pn)), pn), labs = list(names = lab_names, present = present))
+    commit_labs_spec(spec)
+  })
+
+
+  # ---- The window "Replication across units": every probability has its own number of replicates ----
+  # (replicate k of a probability goes with replicate k of the others; a probability with fewer replicates is missing in the later
+  # ones, so this is the labs model with the ticks set by the counts)
+  reps_state <- reactiveValues(tok = 0L, p_names = character(), counts = NULL)
+  reps_counts <- function() {
+    tok <- reps_state$tok; pn <- reps_state$p_names; old <- isolate(reps_state$counts)
+    vapply(seq_along(pn), function(i) {
+      v <- suppressWarnings(as.integer(input[[paste0("reps_cnt_", tok, "_", i)]]))
+      if (length(v) == 0 || is.na(v) || v < 1L) (if (i <= length(old)) old[i] else 2L) else min(v, 30L)
+    }, integer(1))
+  }
+  reps_present <- function(counts) lapply(seq_len(max(counts)), function(k) as.logical(counts >= k))
+  open_reps_modal <- function(prefill = NULL) {
+    model_choices <- get_name_models_reactive()
+    if (length(model_choices) == 0) { fairy_notify("No models", "Define at least one model first.", type = "info"); return() }
+    n_p_all <- isolate(counter$n)
+    p_names <- vapply(seq_len(n_p_all), function(i) {
+      nm <- trimws(isolate(input[[paste0("textin_name_", i)]]) %||% "")
+      if (nzchar(nm)) nm else paste0("p", i)
+    }, character(1))
+    counts <- rep(2L, length(p_names))
+    if (!is.null(prefill)) { v <- as.integer(unlist(prefill$labs$counts)); k <- min(length(v), length(counts)); if (k > 0) counts[seq_len(k)] <- v[seq_len(k)] }
+    reps_state$counts <- counts; reps_state$p_names <- p_names
+    reps_state$tok <- isolate(reps_state$tok) + 1L
+    prefill_eps <- if (!is.null(prefill)) suppressWarnings(max(c(0, as.numeric(unlist(prefill$eps_per_param))), na.rm = TRUE)) else 0
+    showModal(modalDialog(
+      title = NULL, size = "l", class = "fairy-eq-tol-modal",
+      tags$div(class = "fairy-eq-tol-header", tags$strong(if (!is.null(prefill)) "Edit replication across units" else "Replication across units")),
+      tags$p(class = "fairy-eq-tol-help", "Every probability can have its own number of replicates (units: items, trials, conditions, ...). Replicate k of one probability goes with replicate k of the others; a probability with fewer replicates is missing in the later ones, and there the model is projected onto the rest (p1 > p2 > p3 without p2 becomes p1 > p3). Below is a picture of the model (after Go has run once)."),
+      tags$style(HTML(gsub("#labs_", "#reps_", labs_modal_css, fixed = TRUE))),
+      tags$div(class = "row fairy-labs-row",
+        column(6,
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "Units"),
+            selectInput("reps_base", "Model", choices = model_choices, selected = prefill$base %||% model_choices[1], width = "100%"),
+            uiOutput("reps_table")),
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "How do the replicates belong together?"),
+            # no "joint" here: replicates of one item are not independent of each other
+            radioButtons("reps_type", NULL, selected = if (!is.null(prefill) && !identical(prefill$factor_types[1], "joint")) prefill$factor_types[1] else "substitutable",
+              choiceNames = list(
+                HTML("<b>substitutable</b>: the order also holds across replicates (any replicate against any replicate)"),
+                HTML("<b>identical</b>: a probability has the same value in all its replicates"),
+                HTML("<b>average</b>: the model holds for each probability's average over its replicates")),
+              choiceValues = c("substitutable", "identical", "average")),
+            conditionalPanel("input.reps_type == 'identical'",
+              tags$div(style = "display:flex; align-items:center; gap:8px; font-size:12.5px; margin-top:8px;",
+                "Replicates may differ by up to",
+                tags$div(style = "width:84px;", numericInput("reps_eps", NULL, value = prefill_eps, min = 0, max = 1, step = 0.01, width = "84px")),
+                tags$span(class = "text-muted", "(0 = exactly equal)"))))),
+        column(6,
+          tags$div(class = "fairy-labs-card",
+            tags$div(class = "fairy-labs-cap", "Picture"),
+            uiOutput("reps_picture")))),
+      footer = tagList(modalButton("Cancel"),
+        actionBttn("submit_reps", if (!is.null(prefill)) "Save" else "Add", style = "material-flat", color = "primary", size = "sm")),
+      easyClose = TRUE
+    ))
+  }
+  observeEvent(input$show_reps_modal, { active_items_edit(NULL); open_reps_modal() })
+  output$reps_table <- renderUI({
+    tok <- reps_state$tok; pn <- isolate(reps_state$p_names); cnt <- isolate(reps_state$counts)
+    if (length(pn) == 0) return(NULL)
+    tags$div(style = "margin:4px 0;",
+      tags$table(class = "table table-condensed", style = "width:auto; margin:0;",
+        tags$thead(tags$tr(tags$th("Probability"), tags$th(style = "text-align:center;", "Replicates"))),
+        tags$tbody(lapply(seq_along(pn), function(i) tags$tr(
+          tags$td(style = "vertical-align:middle;", plain_p_name(pn[i])),
+          tags$td(style = "text-align:center; vertical-align:middle;", numericInput(paste0("reps_cnt_", tok, "_", i), NULL, value = cnt[i], min = 1, max = 30, step = 1, width = "80px")))))),
+      tags$div(class = "text-muted", style = "font-size:12px;", "How many replicates each parameter has (1 to 30)."))
+  })
+  output$reps_picture <- renderUI({
+    base_m <- input$reps_base; pn <- reps_state$p_names
+    if (is.null(base_m) || !nzchar(base_m) || length(pn) == 0) return(NULL)
+    counts <- reps_counts(); type <- input$reps_type %||% "substitutable"
+    eps_in <- suppressWarnings(as.numeric(input$reps_eps)); if (length(eps_in) == 0 || is.na(eps_in) || eps_in < 0) eps_in <- 0
+    spec <- list(labs = list(present = reps_present(counts), kind = "items"), factor_types = type, eps_per_param = setNames(rep(if (identical(type, "identical")) min(eps_in, 1) else 0, length(pn)), pn))
+    labs_picture_tags(h_reactive[[base_m]], spec)
+  })
+  observeEvent(input$submit_reps, {
+    base_m <- input$reps_base
+    if (is.null(base_m) || !nzchar(base_m)) { removeModal(); return() }
+    pn <- isolate(reps_state$p_names); counts <- reps_counts(); r <- max(counts)
+    if (r < 2L) { fairy_notify("Replication across units", "Give at least one probability two or more replicates.", type = "warning"); return() }
+    type <- input$reps_type %||% "substitutable"
+    eps_in <- suppressWarnings(as.numeric(input$reps_eps)); if (length(eps_in) == 0 || is.na(eps_in) || eps_in < 0) eps_in <- 0; eps_in <- min(eps_in, 1)
+    spec <- list(base = base_m, factors = list(list(name = "replicate", n = r, list = "")), param_factors = setNames(rep(1L, length(pn)), pn),
+                 factor_types = type, eps_per_param = setNames(rep(if (identical(type, "identical")) eps_in else 0, length(pn)), pn),
+                 labs = list(names = paste0("replicate ", seq_len(r)), present = reps_present(counts), kind = "items", counts = as.list(counts)))
+    commit_labs_spec(spec)
+  })
+
   # "copy_<name>" for a fresh copy, "copy_<name>_2", "_3", ... if that's
   # already taken too — used by copy_model_btn_ below so a copied row
   # never collides with an existing model name.
@@ -12597,6 +13570,11 @@ server <- shinyServer(function(input, output, session) {
           if (is.null(spec_idx) || is.null(specs) || spec_idx > length(specs)) return()
           spec <- specs[[spec_idx]]
           if (is.null(spec$factor_types)) return()  # only the new spec shape is editable
+          if (!is.null(spec$labs)) {                # a replication across labs has its own window
+            active_items_edit(list(row_idx = ii, spec_idx = spec_idx))
+            if (identical(spec$labs$kind, "items")) open_reps_modal(prefill = spec) else open_labs_modal(prefill = spec)
+            return()
+          }
 
           # Keyed by MEMBER probability name (not the factor's own name,
           # which for a shared-group factor is the group label, not any
@@ -12644,17 +13622,26 @@ server <- shinyServer(function(input, output, session) {
             return()
           }
 
-          h_preview <- tryCatch(
-            build_items_h_mixed(h_base_preview, spec$factors, spec$param_factors, spec$factor_types, spec$eps_per_param),
-            error = function(e) NULL
-          )
+          # a labs row is built by build_labs_h (as in Go), every other row by the general items builder
+          h_preview <- tryCatch({
+            if (!is.null(spec$labs)) {
+              hm <- build_labs_h(h_base_preview, spec); cn <- colnames(hm)
+              hm <- d2q(hm); attr(hm, "representation") <- "H"
+              if (nrow(hm) > 1) { hm <- redundant(hm)$output; attr(hm, "representation") <- "H" }
+              colnames(hm) <- cn; hm
+            } else build_items_h_mixed(h_base_preview, spec$factors, spec$param_factors, spec$factor_types, spec$eps_per_param)
+          }, error = function(e) NULL)
           if (is.null(h_preview)) {
             showModal(modalDialog(title = "Show as typed input",
               "Could not compute a preview for this model.", easyClose = TRUE))
             return()
           }
 
-          legend <- items_column_legend(h_base_preview, spec$factors, spec$param_factors, spec$lists)
+          legend <- if (!is.null(spec$labs)) {
+            pn_l <- colnames(h_base_preview)[-(1:2)]; r_l <- length(spec$labs$present)
+            tex_html <- function(x) gsub("\\^\\{([^}]*)\\}", "<sup>\\1</sup>", gsub("_\\{([^}]*)\\}", "<sub>\\1</sub>", x))
+            unlist(lapply(seq_len(r_l), function(l) paste0(tex_html(pn_l), "<sup>(", l, ")</sup> (", if (identical(spec$labs$kind, "items")) "replicate" else "lab", " ", l, ")")))
+          } else items_column_legend(h_base_preview, spec$factors, spec$param_factors, spec$lists)
           # the order of the probabilities chosen for this model (the same one as in the downloads)
           nm_prev <- isolate(input[[paste0("textin_relations_name", ii)]]) %||% paste0("m", ii)
           pm_prev <- isolate(qtest_perm$map[[nm_prev]])
@@ -12686,6 +13673,15 @@ server <- shinyServer(function(input, output, session) {
             tags$ul(style = "font-size:13px; line-height:1.6; padding-left:18px;", legend_rows),
             easyClose = TRUE, fade = TRUE
           ))
+        }, ignoreInit = TRUE)
+
+        # the picture of a labs model, in a window of its own (drawn from the exact H-representation of the base model)
+        observeEvent(input[[paste0("items_pic_btn_", ii)]], {
+          spec_idx <- isolate(item_model_spec_idx$value[[as.character(ii)]]); specs <- isolate(mytable_items_reactive$value)
+          if (is.null(spec_idx) || is.null(specs) || spec_idx > length(specs)) return()
+          spec <- specs[[spec_idx]]; if (is.null(spec$labs)) return()
+          showModal(modalDialog(title = "Picture of the model", size = "m", easyClose = TRUE, footer = modalButton("Close"),
+            labs_picture_tags(isolate(h_reactive[[spec$base]]), spec)))
         }, ignoreInit = TRUE)
 
         # Duplicates this row into a brand-new model row, so it can be
@@ -12983,7 +13979,7 @@ server <- shinyServer(function(input, output, session) {
   all_operators_reactive <- reactiveValues(value = NA)
 
   input_volume_reactive <- reactiveValues(value = c(
-    rep("default", 5), "none",
+    "0.001", rep("default", 4), "none",   # Cooling Bodies: approximation error 0.001 unless the user changes it
     rep("default", 3), "none",
     rep("default", 4), "none"
   ))
@@ -13086,7 +14082,7 @@ server <- shinyServer(function(input, output, session) {
     # Recompute from scratch (rather than just decrementing counter$n)
     # so removing the manual floor doesn't drop below whatever's still
     # actually referenced in the constraint text.
-    n_m <- isolate(counter_input$n)
+    n_m <- as.integer(isolate(counter_input$n))
     all_text <- paste(vapply(seq_len(n_m), function(i)
       isolate(input[[paste0("textin_relations_", i)]]) %||% "", character(1)), collapse = ";")
     nums <- suppressWarnings(as.integer(unlist(stringr::str_extract_all(all_text, "(?<=p)\\d+"))))
@@ -13107,7 +14103,7 @@ server <- shinyServer(function(input, output, session) {
     if (is.na(val)) return()
     val <- max(1L, min(30L, val))
     manual_p_floor(val)
-    n_m <- isolate(counter_input$n)
+    n_m <- as.integer(isolate(counter_input$n))
     all_text <- paste(vapply(seq_len(n_m), function(i)
       isolate(input[[paste0("textin_relations_", i)]]) %||% "", character(1)), collapse = ";")
     nums <- suppressWarnings(as.integer(unlist(stringr::str_extract_all(all_text, "(?<=p)\\d+"))))
@@ -13134,7 +14130,7 @@ server <- shinyServer(function(input, output, session) {
   # custom names set for the higher p's even though the user was about to
   # type new content. Waiting for a short pause in typing avoids that.
   combined_specs_text <- reactive({
-    n_m <- counter_input$n
+    n_m <- as.integer(counter_input$n)
     texts <- unlist(lapply(seq_len(n_m), function(i) input[[paste0("textin_relations_complete_", i)]]))
     paste(texts, collapse = ";")
   })
@@ -13191,6 +14187,7 @@ server <- shinyServer(function(input, output, session) {
   # Read by output$h_stale_note / output$parsimony_stale_note, rendered
   # right above the actual results.
   input_results_stale <- reactiveVal(FALSE)
+  del_sync <- reactiveVal(FALSE)   # a model was deleted while the results were up to date: they stay up to date (see del_settled)
   parsimony_results_stale <- reactiveVal(FALSE)
 
   # Snapshot saved on every Go click — used by the stale-warning renderUI.
@@ -13355,8 +14352,8 @@ server <- shinyServer(function(input, output, session) {
     identical(a_rest, b_rest) && all(on_of(b$v_selection) %in% on_of(a$v_selection))
   }
   make_snapshot <- function() {
-    n_m <- isolate(counter_input$n)
-    n_p <- isolate(counter$n)
+    n_m <- as.integer(isolate(counter_input$n))
+    n_p <- as.integer(isolate(counter$n))
     list(
       relations     = unlist(lapply(seq_len(n_m), function(i) isolate(input[[paste0("textin_relations_", i)]]))),
       # A probability's own NAME is a real part of the model — it's
@@ -13415,11 +14412,10 @@ server <- shinyServer(function(input, output, session) {
   # "current" object by hand rather than calling make_snapshot() there.
   make_parsimony_snapshot <- function(live = FALSE) {
     v <- function(x) if (live) x else isolate(x)
-    n_m <- v(counter_input$n)
-    n_p <- v(counter$n)
+    n_m <- as.integer(v(counter_input$n))
+    n_p <- as.integer(v(counter$n))
     list(
       relations     = unlist(lapply(seq_len(n_m), function(i) v(input[[paste0("textin_relations_", i)]]))),
-      p_names       = unlist(lapply(seq_len(n_p), function(i) v(input[[paste0("textin_name_", i)]]))),
       shared        = v(input$add_for_all_models),
       n_p           = n_p,
       n_m           = n_m,
@@ -13427,7 +14423,7 @@ server <- shinyServer(function(input, output, session) {
       intersections = v(mytable_int_reactive$value),
       mixtures      = v(mytable_mix_reactive$value),
       items         = v(mytable_items_reactive$value),
-      v_selection   = v(mytable_v_reactive$value),
+      # (no V selection here: the volumes do not depend on which models have a V-representation)
       # Deliberately NOT including CB/CG/SoB here — this snapshot only
       # tracks whether the MODELS changed since the last compute (the
       # stale badge's tooltip literally says "Models changed..."), and
@@ -13441,7 +14437,7 @@ server <- shinyServer(function(input, output, session) {
   observeEvent(list(input$EX, input$ALG), {
     if (!isTRUE(input$EX) && !isTRUE(input$ALG)) {
       disable("go"); disable("go_inline_pars")
-      runjs("document.getElementById('go').setAttribute('data-tooltip', 'Switch on Exact volume or Algorithms to enable this option.');")
+      runjs("document.getElementById('go').setAttribute('data-tooltip', 'Switch on Exact volume or Approximation to enable this option.');")
     } else {
       enable("go"); enable("go_inline_pars")
       runjs("document.getElementById('go').setAttribute('data-tooltip', 'Compute parsimony (⌘/Ctrl+Enter)');")
@@ -13460,8 +14456,8 @@ server <- shinyServer(function(input, output, session) {
     snap <- last_computed_snapshot()
     is_stale <- FALSE
     if (!is.null(snap)) {
-      n_m <- counter_input$n
-      n_p <- counter$n
+      n_m <- as.integer(counter_input$n)
+      n_p <- as.integer(counter$n)
       current <- list(
         relations     = unlist(lapply(seq_len(n_m), function(i) input[[paste0("textin_relations_", i)]])),
         p_names       = unlist(lapply(seq_len(n_p), function(i) input[[paste0("textin_name_", i)]])),
@@ -13483,9 +14479,19 @@ server <- shinyServer(function(input, output, session) {
         items         = mytable_items_reactive$value,
         v_selection   = mytable_v_reactive$value
       )
-      is_stale <- !snap_same(snap, current)
+      # a change of names alone is taken over by itself (see the names_settled observer): it does not make the results outdated.
+      # (The V selection hangs on the model names, so it is left out only while the model names differ.)
+      a_st <- snap; b_st <- current
+      a_st$p_names <- NULL; b_st$p_names <- NULL
+      if (!identical(as.character(a_st$model_names), as.character(b_st$model_names)) && length(a_st$model_names) == length(b_st$model_names)) {
+        a_st$v_selection <- NULL; b_st$v_selection <- NULL
+      }
+      a_st$model_names <- NULL; b_st$model_names <- NULL
+      is_stale <- !snap_same(a_st, b_st)
+      if (isTRUE(del_sync())) is_stale <- FALSE
     }
     input_results_stale(is_stale)
+    shinyjs::runjs(sprintf("document.body.classList.toggle('fairy-results-stale', %s);", if (is_stale) "true" else "false"))
     shinyjs::toggleClass(id = "go_v_h", class = "fairy-stale-blink", condition = is_stale)
     shinyjs::toggleClass(id = "go_inline", class = "fairy-stale-blink", condition = is_stale)
     tooltip_txt <- if (is_stale) {
@@ -13501,7 +14507,13 @@ server <- shinyServer(function(input, output, session) {
     is_stale <- FALSE
     if (!is.null(snap)) {
       current <- make_parsimony_snapshot(live = TRUE)
-      is_stale <- !snap_same(snap, current)
+      # a rename of models alone (taken over by itself, see the names_settled observer) does not make the volumes outdated
+      a_ps <- snap; b_ps <- current
+      if (!identical(a_ps$models, b_ps$models) && length(a_ps$models) == length(b_ps$models)) {
+        a_ps$models <- NULL; b_ps$models <- NULL; a_ps$v_selection <- NULL; b_ps$v_selection <- NULL
+      }
+      is_stale <- !snap_same(a_ps, b_ps)
+      if (isTRUE(del_sync())) is_stale <- FALSE
     }
     parsimony_results_stale(is_stale)
     shinyjs::toggleClass(id = "go", class = "fairy-stale-blink", condition = is_stale)
@@ -13544,7 +14556,7 @@ server <- shinyServer(function(input, output, session) {
       # and both Plot tabs — none of which have their own Go button
       # (only Input and Parsimony do, in the floating panel) — so it
       # says where to find it rather than just "click Go".
-      "Results may be outdated — go to the Input tab and click Go to refresh."
+      tags$b("Outdated: the inputs changed since the last Go."), " Go to the Input tab and click Go to update (the cards below show the old state)."
     )
   }
   output$h_stale_note_hrep <- renderUI(render_stale_note())
@@ -13677,6 +14689,8 @@ server <- shinyServer(function(input, output, session) {
       return()
     }
     deleted_name <- isolate(input[[paste0("textin_relations_name", idx)]]) %||% paste0("m", idx)
+    # up-to-date results stay up to date when a model is deleted (its own results are removed below): no blinking Go button for it
+    if (!is.null(isolate(last_computed_snapshot()))) del_sync(TRUE)
     # purge_model_cache + remove THIS row's own spec by position, not
     # purge_model_artifacts's name-matching removal — a Copy (see
     # copy_model_btn_'s own comment) can leave another row legitimately
@@ -13883,6 +14897,60 @@ server <- shinyServer(function(input, output, session) {
     }
   })
 
+  # Only names changed (the probabilities or the models): the quick Go that just renames the results starts by itself a moment after the last
+  # key press, so the Go button does not blink "results outdated" for a change that needs no calculation.
+  # the quick Go that follows a change that needs no calculation (a rename, a deleted model): quiet, uses everything that is remembered, and runs the
+  # Parsimony again afterwards if it has results (its table shows the names and the models)
+  fairy_auto_go <- function(pars_again) {
+    fairy_quiet_on(pars_again)
+    shinyjs::click("go_inline")
+    if (pars_again) {
+      try_pars <- function(left) {
+        busy <- isTRUE(isolate(v_state$active)) || isTRUE(isolate(ex$active)) || isTRUE(isolate(pv$active))
+        if (busy && left > 0) return(shinyjs::delay(2500, try_pars(left - 1)))
+        if (!busy) shinyjs::click("go")
+        quiet_state$pars_wait <- FALSE
+      }
+      shinyjs::delay(3500, try_pars(6))
+    }
+  }
+  names_now <- reactive({
+    n_m <- counter_input$n; n_p <- as.integer(counter$n)
+    list(p = unlist(lapply(seq_len(n_p), function(i) input[[paste0("textin_name_", i)]])),
+         m = unlist(lapply(seq_len(n_m), function(i) input[[paste0("textin_relations_name", i)]])))
+  })
+  names_settled <- debounce(names_now, 1500)
+  observeEvent(names_settled(), {
+    last <- isolate(last_recomputed_snapshot())
+    if (is.null(last) || isTRUE(isolate(v_state$active)) || isTRUE(isolate(ex$active)) || isTRUE(isolate(pv$active))) return()
+    cur <- make_snapshot()
+    same_len <- length(last$p_names) == length(cur$p_names) && length(last$model_names) == length(cur$model_names)
+    nm_ok <- length(cur$model_names) > 0 && !anyNA(cur$model_names) && all(nzchar(cur$model_names)) && !anyDuplicated(cur$model_names) &&
+      !anyNA(cur$p_names) && all(nzchar(cur$p_names))
+    if (!same_len || !nm_ok) return()
+    a <- last; b <- cur; a$p_names <- NULL; b$p_names <- NULL; a$model_names <- NULL; b$model_names <- NULL
+    a$v_selection <- NULL; b$v_selection <- NULL   # the V selection hangs on the model names, so a rename changes it too
+    names_differ <- !identical(as.character(last$p_names), as.character(cur$p_names)) || !identical(as.character(last$model_names), as.character(cur$model_names))
+    if (names_differ && snap_same(a, b)) fairy_auto_go(isTRUE(isolate(parsim_has_results())) && isTRUE(isolate(input$go) > 0))
+  }, ignoreInit = TRUE)
+
+  del_state <- reactive({
+    n <- counter_input$n
+    list(n = n, m = unlist(lapply(seq_len(n), function(i) input[[paste0("textin_relations_name", i)]])), r = unlist(lapply(seq_len(n), function(i) input[[paste0("textin_relations_", i)]])))
+  })
+  del_settled <- debounce(del_state, 1500)
+  observeEvent(del_settled(), {
+    if (!isTRUE(isolate(del_sync()))) return()
+    # a deleted model never makes the results outdated; they are outdated only when a model is there that was not calculated (new or changed)
+    last <- isolate(last_computed_snapshot()); cur <- make_snapshot()
+    pair <- function(sn) paste(sn$model_names, sn$relations, sep = "\r")
+    ok <- !is.null(last) && length(cur$model_names) > 0 && all(pair(cur) %in% pair(last)) &&
+      identical(as.character(last$p_names), as.character(cur$p_names)) && identical(last$shared, cur$shared)
+    if (!ok) { del_sync(FALSE); return() }
+    # the cards, the V-representations and the plots are rebuilt without the deleted model by the quick Go (everything else is remembered)
+    fairy_auto_go(isTRUE(isolate(parsim_has_results())) && isTRUE(isolate(input$go) > 0))
+  }, ignoreInit = TRUE)
+
   observeEvent(input$delete_model_idx, {
     delete_model_at_idx(suppressWarnings(as.integer(input$delete_model_idx)))
   })
@@ -13946,14 +15014,13 @@ server <- shinyServer(function(input, output, session) {
     just_appeared <- cur_id > isolate(intersection_mixture_last_shown_id())
     if (just_appeared) intersection_mixture_last_shown_id(cur_id)
     if (!now_visible) return(NULL)
-    btns <- tagList(
-      actionBttn("add_intersection_model", "Intersection model", icon = icon("object-group"),
-        size = "xs", style = "jelly", color = "default"
-      ),
-      actionBttn("add_mixture_model", "Mixture model", icon = icon("blender"),
-        size = "xs", style = "jelly", color = "default"
-      )
-    )
+    btns <- tags$span(class = "fairy-repl-group",
+      tags$span(class = "fairy-repl-cap", "New model from"),
+      tags$span(class = "fairy-tooltip", `data-tooltip` = "Only what all the models you pick have in common",
+        actionBttn("add_intersection_model", "intersection", icon = icon("object-group"), size = "xs", style = "jelly", color = "default")),
+      tags$span(class = "fairy-repl-sep"),
+      tags$span(class = "fairy-tooltip", `data-tooltip` = "Everything that mixing the models you pick can give",
+        actionBttn("add_mixture_model", "mixture", icon = icon("blender"), size = "xs", style = "jelly", color = "default")))
     # See .fairy-intro-pulse-wrap's own comment for why this is a
     # wrapping span around both buttons rather than a class on each.
     if (just_appeared) tags$span(class = "fairy-intro-pulse-wrap", btns) else btns
@@ -14062,12 +15129,12 @@ server <- shinyServer(function(input, output, session) {
     if (length(sel) < 2) return(NULL)
     sigs <- vapply(sel, row_space_sig, character(1))
     if (length(unique(sigs)) == 1) return(NULL)
-    if ("base" %in% sigs) "These models cannot be combined: models unpacked across items have one probability per item, so they live in a different space than the ordinary models."
-    else "These models cannot be combined: they do not have the same number of items for every probability."
+    if ("base" %in% sigs) "These models cannot be combined: models made by replication (across labs or units) or unpacked across items have one parameter per lab, replicate or item, so they live in a different space than the ordinary models."
+    else "These models cannot be combined: they do not have the same number of labs, replicates or items for every parameter."
   }
   items_combine_msg <- paste0(
-    "Models unpacked across items have one probability per item, so they live in a different parameter space ",
-    "than the other models (and than models with other items). They cannot be combined with those.")
+    "Models made by replication (across labs or units) or unpacked across items have one parameter per lab, replicate or item, so they live in a different parameter space ",
+    "than the other models (and than models with another number of labs, replicates or items). They cannot be combined with those.")
 
   observeEvent(input$add_intersection_model, {
     n <- isolate(counter_input$n)
@@ -14086,7 +15153,7 @@ server <- shinyServer(function(input, output, session) {
       tags$p(class = "fairy-combo-help", "Pick two or more models — the new model's Unique Model Specification will be all of their constraints combined."),
       if (any(vapply(seq_len(n), is_h_only_row, logical(1))))
         tags$p(class = "fairy-combo-help", style = "font-style:italic;",
-          "Models unpacked across items can only be combined with other unpacked models that have the same number of items for every probability. The app only checks that; you decide that item k of a probability means the same thing in both models."),
+          "Models made by replication (across labs or units) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
       checkboxGroupInput("intersection_model_picker", NULL,
         choices = setNames(seq_len(n), model_names)),
       uiOutput("combo_warn_int"),
@@ -14197,6 +15264,681 @@ server <- shinyServer(function(input, output, session) {
     removeModal()
   })
 
+  # ---- Constraints and volume: leave constraints of a model out and see what that does to the volume ----
+  # The reduced model is its H-representation without the chosen rows, always together with 0 <= p <= 1 for EVERY probability:
+  # a bound that was redundant before (p1 >= 0 inside .4 < p1) can become the only bound of p1 once a constraint is left out.
+  hr_cache <- new.env()
+  hr_state <- reactiveValues(name = NULL, h = NULL, res = NULL)
+  hr_job_file <- local({
+    f <- NULL
+    function() {
+      if (is.null(f) || !file.exists(f)) {
+        f <<- tempfile("hrvol_", fileext = ".R")
+        writeLines(exact_job_lines("Inf"), f)
+      }
+      f
+    }
+  })
+  # Cooling Bodies settings of the Parsimony tab ("Algorithm settings"), as a list for volesti::volume
+  hr_cb_settings <- function() {
+    iv <- isolate(input_volume_reactive$value)
+    st <- list(algorithm = "CB")
+    if (!is.null(iv) && length(iv) >= 6) {
+      if (iv[1] != "default") st$error <- suppressWarnings(as.numeric(iv[1]))
+      rw <- c("Coordinate Directions Hit-and-Run" = "CDHR", "Random Directions Hit-and-Run" = "RDHR", "Ball Walk" = "BaW", "Billiard Walk" = "BiW")
+      if (iv[2] != "default") st$random_walk <- if (iv[2] %in% names(rw)) unname(rw[iv[2]]) else iv[2]
+      if (iv[3] != "default") st$walk_length <- suppressWarnings(as.numeric(iv[3]))
+      if (iv[4] != "default") st$win_len <- suppressWarnings(as.numeric(iv[4]))
+      if (iv[5] != "default") st$hpoly <- as.logical(iv[5])
+      if (iv[6] != "none") st$seed <- suppressWarnings(as.numeric(iv[6]))
+    }
+    st[!vapply(st, function(z) length(z) == 1 && is.na(z), logical(1))]
+  }
+  hr_est_file <- local({
+    f <- NULL
+    function() {
+      if (is.null(f) || !file.exists(f)) {
+        f <<- tempfile("hrest_", fileext = ".R")
+        writeLines(c("suppressMessages(library(volesti))", "a <- commandArgs(TRUE)", "x <- readRDS(a[1])",
+          "setClass(\"model_s4\", representation(A = \"matrix\", b = \"numeric\", type = \"character\"))",
+          "P <- new(\"model_s4\", A = x$A, b = x$b, type = \"Hpolytope\")",
+          "v <- tryCatch(volume(P, settings = x$settings), error = function(e) NA_real_)",
+          "saveRDS(v, a[2])"), f)
+      }
+      f
+    }
+  })
+  # run separate R processes (all at once), wait at most `timeout` seconds in total; the finished results are returned (NA = not finished)
+  hr_run_jobs <- function(script, inputs, timeout) {
+    out <- rep(NA_real_, length(inputs))
+    if (length(inputs) == 0) return(out)
+    d <- tempfile("hrj_"); dir.create(d)
+    procs <- lapply(seq_along(inputs), function(i) {
+      saveRDS(inputs[[i]], file.path(d, paste0("in", i, ".rds")))
+      tryCatch(processx::process$new(file.path(R.home("bin"), "Rscript"),
+        c(script, file.path(d, paste0("in", i, ".rds")), file.path(d, paste0("out", i, ".rds"))), cleanup_tree = TRUE),
+        error = function(e) NULL)
+    })
+    t0 <- Sys.time()
+    for (j in seq_along(inputs)) {
+      p <- procs[[j]]; if (is.null(p)) next
+      left <- max(0.01, timeout - as.numeric(difftime(Sys.time(), t0, units = "secs")))
+      try(p$wait(timeout = left * 1000), silent = TRUE)
+      if (p$is_alive()) { try(p$kill_tree(), silent = TRUE); next }
+      f <- file.path(d, paste0("out", j, ".rds"))
+      if (file.exists(f)) { v <- tryCatch(readRDS(f), error = function(e) NA_real_); if (is.numeric(v) && length(v) == 1) out[j] <- v }
+    }
+    unlink(d, recursive = TRUE)
+    out
+  }
+  # ---- projection: leave parameters out ----
+  # Exact projection of {p : b + a.p >= 0 (type 0), = 0 (type 1)} onto the parameters that are not in `drop` (positions among the
+  # parameters): Fourier-Motzkin elimination with rational arithmetic (gmp), redundant rows removed after every step (rcdd).
+  # An equality that contains the parameter is solved for it; otherwise every lower bound is combined with every upper bound.
+  fm_project <- function(h, drop) {
+    k <- ncol(h) - 2L
+    to_rows <- function(m) lapply(seq_len(nrow(m)), function(i) list(eq = identical(as.character(m[i, 1]), "1"), v = gmp::as.bigq(as.character(m[i, -1]))))
+    to_mat <- function(rows) {
+      if (length(rows) == 0) return(NULL)
+      m <- cbind(ifelse(vapply(rows, function(r) r$eq, logical(1)), "1", "0"), t(vapply(rows, function(r) as.character(r$v), character(length(rows[[1]]$v)))))
+      attr(m, "representation") <- "H"
+      m
+    }
+    prune <- function(rows) {
+      m <- to_mat(rows); if (is.null(m) || nrow(m) < 2) return(rows)
+      out <- tryCatch(rcdd::redundant(m)$output, error = function(e) NULL)
+      if (is.null(out)) rows else to_rows(out)
+    }
+    rows <- to_rows(h)
+    for (j in drop) {
+      col <- j + 1L
+      has <- vapply(rows, function(r) r$v[col] != 0, logical(1))
+      iseq <- vapply(rows, function(r) r$eq, logical(1))
+      e <- which(has & iseq)
+      if (length(e) > 0) {
+        piv <- rows[[e[1]]]; rest <- rows[-e[1]]
+        rows <- lapply(rest, function(r) { if (r$v[col] != 0) r$v <- r$v - (r$v[col] / piv$v[col]) * piv$v; r })
+      } else {
+        pos <- rows[has & vapply(rows, function(r) r$v[col] > 0, logical(1))]
+        neg <- rows[has & vapply(rows, function(r) r$v[col] < 0, logical(1))]
+        zero <- rows[!has]
+        new <- list()
+        for (pp in pos) for (qq in neg) new[[length(new) + 1]] <- list(eq = FALSE, v = pp$v * (-qq$v[col]) + qq$v * pp$v[col])
+        rows <- c(zero, new)
+      }
+      rows <- prune(rows)
+    }
+    keep <- setdiff(seq_len(k), drop)
+    if (length(keep) == 0) return(NULL)
+    rows <- lapply(rows, function(r) { r$v <- r$v[c(1L, keep + 1L)]; r })
+    for (t in seq_along(keep)) {   # 0 <= p <= 1 for every kept parameter
+      lo <- rep(0, length(keep) + 1L); lo[t + 1L] <- 1
+      up <- rep(0, length(keep) + 1L); up[1] <- 1; up[t + 1L] <- -1
+      rows[[length(rows) + 1L]] <- list(eq = FALSE, v = gmp::as.bigq(lo))
+      rows[[length(rows) + 1L]] <- list(eq = FALSE, v = gmp::as.bigq(up))
+    }
+    m <- to_mat(prune(rows)); if (is.null(m)) return(NULL)
+    attr(m, "representation") <- NULL
+    m
+  }
+  # a row b + a.p >= 0 as a TeX line "sum <= sum" (whole numbers), with the TeX names `nm` of the parameters
+  hr_row_tex <- function(numrow, nm) {
+    cf <- -numrow[-(1:2)]; b <- numrow[2]; eq <- numrow[1] == 1
+    nz <- which(abs(cf) > 1e-12)
+    if (length(nz) == 1 && !eq) {   # one parameter and a number: p <= 3/5
+      val <- b / cf[nz]; fr <- strsplit(as.character(MASS::fractions(val)), "/")[[1]]
+      vt <- if (length(fr) == 2) paste0("\\frac{", fr[1], "}{", fr[2], "}") else fr[1]
+      return(paste0(nm[nz], if (cf[nz] > 0) " \\le " else " \\ge ", vt))
+    }
+    for (mult in 1:120) if (all(abs(cf * mult - round(cf * mult)) < 1e-9) && abs(b * mult - round(b * mult)) < 1e-9) break
+    cf <- round(cf * mult); b <- round(b * mult)
+    term <- function(cc, j) if (abs(cc) == 1) nm[j] else paste0(abs(cc), "\\,", nm[j])
+    pos <- which(cf > 0); neg <- which(cf < 0)
+    lhs <- if (length(pos)) paste(vapply(pos, function(j) term(cf[j], j), character(1)), collapse = " + ") else "0"
+    rhs <- if (length(neg)) paste(vapply(neg, function(j) term(cf[j], j), character(1)), collapse = " + ") else ""
+    if (!nzchar(rhs)) rhs <- as.character(b) else if (b != 0) rhs <- paste0(rhs, if (b > 0) " + " else " - ", abs(b))
+    paste0(lhs, if (eq) " = " else " \\le ", rhs)
+  }
+  hr_proj_file <- local({
+    f <- NULL
+    function() {
+      if (is.null(f) || !file.exists(f)) {
+        f <<- tempfile("hrproj_", fileext = ".R")
+        writeLines(c("suppressMessages(library(rcdd))", paste0("fm_project <- ", paste(deparse(fm_project), collapse = "\n")),
+          "a <- commandArgs(TRUE)", "x <- readRDS(a[1])",
+          "res <- if (!is.null(x$drops)) lapply(x$drops, function(dd) tryCatch(fm_project(x$h, dd), error = function(e) NULL)) else tryCatch(fm_project(x$h, x$drop), error = function(e) NULL)", "saveRDS(res, a[2])"), f)
+      }
+      f
+    }
+  })
+  # ---- runs in separate R processes, polled every 0.7 s: the window stays alive and every run can be skipped ----
+  hr_runs <- new.env()
+  hr_proj_h <- new.env()      # per card: the full model and its projection (for the other approximations)
+  hr_proj_last <- new.env()   # per card: the text of the last projection (for "Add as new model")
+  hr_tick <- reactiveVal(0)
+  hr_kill <- function(run) for (p in run$procs) if (!is.null(p)) try(p$kill_tree(), silent = TRUE)
+  HR_MAX_PAR <- 4L
+  hr_spawn <- function(script, d, i) tryCatch(processx::process$new(file.path(R.home("bin"), "Rscript"),
+    c(script, file.path(d, paste0("in", i, ".rds")), file.path(d, paste0("out", i, ".rds"))), cleanup_tree = TRUE), error = function(e) NULL)
+  # one run per key (card); a new run under the same key replaces the old one
+  hr_start <- function(key, script, inputs, limit = Inf, on_done, on_cancel = function() NULL, raw = FALSE) {
+    old <- get0(key, envir = hr_runs, inherits = FALSE)
+    if (!is.null(old)) { hr_kill(old); unlink(old$dir, recursive = TRUE); rm(list = key, envir = hr_runs) }
+    d <- tempfile("hrj_"); dir.create(d)
+    for (i in seq_along(inputs)) saveRDS(inputs[[i]], file.path(d, paste0("in", i, ".rds")))
+    # at most four jobs at a time (a run can have many: one per parameter in the overview); the others start as the first ones finish
+    first <- seq_len(min(length(inputs), HR_MAX_PAR))
+    procs <- lapply(first, function(i) hr_spawn(script, d, i))
+    assign(key, list(procs = procs, dir = d, n = length(inputs), nxt = length(first) + 1L, script = script, t0 = Sys.time(), limit = limit, cancel = FALSE, on_done = on_done, on_cancel = on_cancel, raw = raw), envir = hr_runs)
+    hr_tick(isolate(hr_tick()) + 1)
+  }
+  hr_drop <- function(key) {   # stop a run without any message
+    old <- get0(key, envir = hr_runs, inherits = FALSE)
+    if (!is.null(old)) { hr_kill(old); unlink(old$dir, recursive = TRUE); rm(list = key, envir = hr_runs) }
+  }
+  hr_cancel <- function(key) {   # "Skip": stop the run, its on_cancel() says what is shown instead
+    run <- get0(key, envir = hr_runs, inherits = FALSE); if (is.null(run)) return()
+    run$cancel <- TRUE; assign(key, run, envir = hr_runs); hr_tick(isolate(hr_tick()) + 1)
+  }
+  observe({
+    hr_tick()
+    keys <- ls(hr_runs)
+    if (length(keys) == 0) return()
+    invalidateLater(700, session)
+    for (key in keys) {
+      run <- get0(key, envir = hr_runs, inherits = FALSE); if (is.null(run)) next
+      if (isTRUE(run$cancel)) {
+        hr_kill(run); unlink(run$dir, recursive = TRUE); rm(list = key, envir = hr_runs)
+        tryCatch(run$on_cancel(), error = function(e) message("hr: ", conditionMessage(e))); next
+      }
+      alive <- vapply(run$procs, function(p) !is.null(p) && p$is_alive(), logical(1))
+      timed_out <- as.numeric(difftime(Sys.time(), run$t0, units = "secs")) > run$limit
+      if (!timed_out && !is.null(run$nxt) && run$nxt <= run$n && sum(alive) < HR_MAX_PAR) {   # start the next jobs of this run
+        while (run$nxt <= run$n && sum(alive) < HR_MAX_PAR) { run$procs[[length(run$procs) + 1L]] <- hr_spawn(run$script, run$dir, run$nxt); run$nxt <- run$nxt + 1L; alive <- c(alive, TRUE) }
+        assign(key, run, envir = hr_runs); next
+      }
+      if (!any(alive) || timed_out) {
+        out <- rep(NA_real_, run$n)
+        if (isTRUE(run$raw)) out <- vector("list", run$n)
+        for (j in seq_len(run$n)) {
+          f <- file.path(run$dir, paste0("out", j, ".rds"))
+          if (isTRUE(run$raw)) { if (file.exists(f)) out[j] <- list(tryCatch(readRDS(f), error = function(e) NULL)); next }
+          if (file.exists(f)) { v <- tryCatch(readRDS(f), error = function(e) NA_real_); if (is.numeric(v) && length(v) == 1) out[j] <- v }
+        }
+        hr_kill(run); unlink(run$dir, recursive = TRUE); rm(list = key, envir = hr_runs)
+        tryCatch(run$on_done(out), error = function(e) message("hr: ", conditionMessage(e)))
+      }
+    }
+  })
+  # the volumes of a list of H-representations, one run: exact (vertices, convex hull) within two minutes; what is not finished by then is
+  # estimated with the Cooling Bodies algorithm of volesti (settings of the Parsimony tab), WITHOUT a time limit: the card shows a Skip button.
+  # on_done(v, skipped): v is named "est" where estimated.
+  hr_volumes_async <- function(key, hlist, on_status, on_done, limit_exact = 120, vin = NULL) {
+    keys <- vapply(hlist, h_content_hash, character(1))
+    hrun <- lapply(hlist, strip_free_h)   # what is calculated: without free parameters (same volume, smaller space)
+    out <- rep(NA_real_, length(hlist)); est <- rep(FALSE, length(hlist)); todo <- integer(0)
+    for (i in seq_along(hlist)) {
+      ch <- get0(keys[i], envir = hr_cache, inherits = FALSE)
+      if (!is.null(ch)) { out[i] <- ch$v; est[i] <- ch$est } else todo <- c(todo, i)
+    }
+    finish <- function(skipped) { v <- out; names(v) <- ifelse(est, "est", ""); on_done(v, skipped) }
+    # what needs no vertices: blocks that only order their parameters are counted; independent blocks go to the job one by one
+    hex <- hrun
+    for (i in todo) {
+      fz <- fast_exact(hlist[[i]])
+      if (is.null(fz)) next
+      if (isTRUE(fz$done)) { out[i] <- fz$value; assign(keys[i], list(v = fz$value, est = FALSE), envir = hr_cache) }
+      else hex[[i]] <- list(blocks = fz$blocks, factor = fz$factor)
+    }
+    todo <- todo[is.na(out[todo])]
+    if (length(todo) == 0 || !requireNamespace("geometry", quietly = TRUE)) return(finish(FALSE))
+    # the estimate (no time limit; Skip stops it): used when the exact computation is too slow OR was skipped
+    start_est <- function(left, why) {
+      on_status(why)
+      st <- hr_cb_settings()
+      inp <- lapply(left, function(i) { num <- q2d(hrun[[i]]); list(A = -num[, -(1:2), drop = FALSE], b = num[, 2], settings = st) })
+      hr_start(key, hr_est_file(), inp, limit = Inf,
+        on_done = function(ve) {
+          for (jj in seq_along(left)) {
+            out[left[jj]] <<- ve[jj]; est[left[jj]] <<- !is.na(ve[jj])
+            if (!is.na(ve[jj])) assign(keys[left[jj]], list(v = ve[jj], est = TRUE), envir = hr_cache)
+          }
+          finish(FALSE)
+        },
+        on_cancel = function() finish(TRUE))
+    }
+    hr_start(key, hr_job_file(), lapply(todo, function(i) if (is.list(hex[[i]]) && !is.null(hex[[i]]$blocks)) hex[[i]] else if (!is.null(vin) && length(vin) >= i && !is.null(vin[[i]]) && ncol(hrun[[i]]) == ncol(hlist[[i]])) list(h = hrun[[i]], v = vin[[i]]) else hrun[[i]]), limit = limit_exact,
+      on_done = function(v) {
+        for (jj in seq_along(todo)) {
+          out[todo[jj]] <<- v[jj]
+          if (!is.na(v[jj])) assign(keys[todo[jj]], list(v = v[jj], est = FALSE), envir = hr_cache)
+        }
+        left <- todo[is.na(v)]
+        if (length(left) == 0) return(finish(FALSE))
+        start_est(left, if (limit_exact <= 0) "Exact computation skipped: estimating with Cooling Bodies \u2026 <span class=fairy-hr-timer data-phase=est data-limit=0></span>" else "The exact computation takes longer than two minutes: estimating with Cooling Bodies \u2026 <span class=fairy-hr-timer data-phase=est data-limit=0></span>")
+      },
+      on_cancel = function() start_est(todo, "Exact computation skipped: estimating with Cooling Bodies \u2026 <span class=fairy-hr-timer data-phase=est data-limit=0></span>"))
+  }
+  # the volumes of a list of H-representations: exact (vertices, convex hull) within `timeout` seconds; what is not finished by then
+  # is estimated with the Cooling Bodies algorithm of volesti (settings: the ones of the Parsimony tab). attr(, "est") marks estimates.
+  hr_volumes <- function(hlist, timeout = 120, timeout_est = 180) {
+    keys <- vapply(hlist, h_content_hash, character(1))
+    out <- rep(NA_real_, length(hlist)); est <- rep(FALSE, length(hlist))
+    todo <- integer(0)
+    for (i in seq_along(hlist)) {
+      ch <- get0(keys[i], envir = hr_cache, inherits = FALSE)
+      if (!is.null(ch)) { out[i] <- ch$v; est[i] <- ch$est } else todo <- c(todo, i)
+    }
+    if (length(todo) > 0 && requireNamespace("geometry", quietly = TRUE)) {
+      for (j in todo) saveRDS(hlist[[j]], tempfile())   # (no-op, keeps hlist untouched)
+      v <- hr_run_jobs(hr_job_file(), hlist[todo], timeout)
+      for (jj in seq_along(todo)) { out[todo[jj]] <- v[jj] }
+      for (jj in seq_along(todo)) if (!is.na(v[jj])) assign(keys[todo[jj]], list(v = v[jj], est = FALSE), envir = hr_cache)
+      # not finished: estimate
+      left <- todo[is.na(v)]
+      if (length(left) > 0) {
+        st <- hr_cb_settings()
+        inp <- lapply(left, function(i) {
+          h <- strip_free_h(hlist[[i]]); num <- q2d(h)
+          list(A = -num[, -(1:2), drop = FALSE], b = num[, 2], settings = st)
+        })
+        ve <- hr_run_jobs(hr_est_file(), inp, timeout_est)
+        for (jj in seq_along(left)) {
+          out[left[jj]] <- ve[jj]; est[left[jj]] <- !is.na(ve[jj])
+          if (!is.na(ve[jj])) assign(keys[left[jj]], list(v = ve[jj], est = TRUE), envir = hr_cache)
+        }
+      }
+    }
+    names(out) <- ifelse(est, "est", "")
+    out
+  }
+  # settings of the Parsimony tab for one algorithm ("CB" Cooling Bodies, "SOB" Sequence of Balls, "CG" Cooling Gaussian), as a list for volesti::volume
+  hr_algo_settings <- function(algo) {
+    if (algo == "CB") return(hr_cb_settings())
+    iv <- isolate(input_volume_reactive$value)
+    st <- list(algorithm = algo)
+    off <- if (algo == "SOB") 7L else 11L
+    if (!is.null(iv) && length(iv) >= 15) {
+      rw <- c("Coordinate Directions Hit-and-Run" = "CDHR", "Random Directions Hit-and-Run" = "RDHR", "Ball Walk" = "BaW", "Billiard Walk" = "BiW")
+      if (iv[off] != "default") st$error <- suppressWarnings(as.numeric(iv[off]))
+      if (iv[off + 1] != "default") st$random_walk <- if (iv[off + 1] %in% names(rw)) unname(rw[iv[off + 1]]) else iv[off + 1]
+      if (iv[off + 2] != "default") st$walk_length <- suppressWarnings(as.numeric(iv[off + 2]))
+      if (algo == "CG") {
+        if (iv[off + 3] != "default") st$win_len <- suppressWarnings(as.numeric(iv[off + 3]))
+        if (iv[off + 4] != "none") st$seed <- suppressWarnings(as.numeric(iv[off + 4]))
+      } else if (iv[off + 3] != "none") st$seed <- suppressWarnings(as.numeric(iv[off + 3]))
+    }
+    st[!vapply(st, function(z) length(z) == 1 && is.na(z), logical(1))]
+  }
+  # rows 0 <= p_j <= 1 for all k probabilities, in the character form of rcdd (b + a.p >= 0)
+  hr_bound_rows <- function(k, cn) {
+    m <- matrix("0", nrow = 2 * k, ncol = k + 2)
+    for (j in seq_len(k)) { m[j, 2 + j] <- "1"; m[k + j, 2] <- "1"; m[k + j, 2 + j] <- "-1" }
+    colnames(m) <- cn
+    m
+  }
+  # H-representation without the rows `drop`, bounds of all probabilities added again
+  hr_reduced_h <- function(h, nontriv, drop) {
+    keep <- setdiff(nontriv, drop)
+    k <- ncol(h) - 2L
+    hb <- hr_bound_rows(k, colnames(h))
+    out <- rbind(matrix(as.character(h[keep, , drop = FALSE]), ncol = ncol(h)), hb)
+    colnames(out) <- colnames(h)
+    out
+  }
+  # rows that are only 0 <= p_j <= 1 (they are always kept)
+  hr_is_bound <- function(num) {
+    k <- ncol(num) - 2L
+    vapply(seq_len(nrow(num)), function(r) {
+      cf <- num[r, -(1:2)]; nz <- which(abs(cf) > 1e-12)
+      num[r, 1] == 0 && length(nz) == 1 && ((abs(cf[nz] - 1) < 1e-12 && abs(num[r, 2]) < 1e-12) || (abs(cf[nz] + 1) < 1e-12 && abs(num[r, 2] - 1) < 1e-12))
+    }, logical(1))
+  }
+  # ---- exact volume without vertices: independent blocks, and counting for blocks that only order their parameters ----
+  # blocks: groups of parameters that never share a constraint; the volume of the model is the product of the volumes of its blocks
+  h_split_blocks <- function(h) {
+    num <- q2d(h); m <- ncol(h) - 2L; isb <- hr_is_bound(num)
+    nz <- abs(num[, -(1:2), drop = FALSE]) > 1e-12
+    comp <- seq_len(m)
+    find <- function(i) { while (comp[i] != i) i <- comp[i]; i }
+    for (r in which(!isb)) {
+      js <- which(nz[r, ])
+      if (length(js) > 1) { a <- find(js[1]); for (j in js[-1]) { b <- find(j); if (a != b) comp[b] <- a } }
+    }
+    root <- vapply(seq_len(m), find, integer(1))
+    lapply(unique(root), function(rt) {
+      cols <- which(root == rt)
+      rows <- which(rowSums(nz[, -cols, drop = FALSE]) == 0 & rowSums(nz[, cols, drop = FALSE]) > 0)
+      out <- h[rows, c(1:2, 2L + cols), drop = FALSE]; attr(out, "representation") <- "H"; out
+    })
+  }
+  # a block with nothing but p_i <= p_j (and the bounds 0, 1): volume = (number of orderings of its parameters that respect all constraints) / n!.
+  # The orderings are counted from the smallest parameter upwards, over the sets of parameters placed so far. NULL: not such a block, or too large to count.
+  order_block_volume <- function(hb, max_states = 30000L) {
+    num <- q2d(hb); n <- ncol(hb) - 2L
+    if (any(num[, 1] != 0)) return(NULL)
+    isb <- hr_is_bound(num); preds <- rep(list(integer(0)), n)
+    for (r in which(!isb)) {
+      cf <- num[r, -(1:2)]; js <- which(abs(cf) > 1e-12)
+      if (abs(num[r, 2]) > 1e-12 || length(js) != 2 || abs(cf[js[1]] + cf[js[2]]) > 1e-9) return(NULL)
+      hi <- js[cf[js] > 0]; lo <- js[cf[js] < 0]   # b + a.p >= 0 with +p_hi - p_lo: p_lo <= p_hi
+      preds[[hi]] <- union(preds[[hi]], lo)
+    }
+    cur <- new.env(); assign(strrep("0", n), 1, envir = cur); total <- 1L
+    for (k in seq_len(n)) {
+      nxt <- new.env()
+      for (key in ls(cur)) {
+        cnt <- get(key, envir = cur); inn <- utf8ToInt(key) == 49L
+        for (x in which(!inn)) if (all(inn[preds[[x]]])) {
+          k2 <- key; substr(k2, x, x) <- "1"
+          old <- get0(k2, envir = nxt, inherits = FALSE)
+          assign(k2, if (is.null(old)) cnt else old + cnt, envir = nxt)
+        }
+      }
+      total <- total + length(nxt); if (total > max_states) return(NULL)
+      cur <- nxt
+    }
+    cnt <- get0(strrep("1", n), envir = cur, inherits = FALSE)
+    if (is.null(cnt)) 0 else exp(log(cnt) - lfactorial(n))
+  }
+  # what can be said about the exact volume of h without vertices. NULL: nothing (one block that is not an order block, or equalities);
+  # done = TRUE: the volume itself; done = FALSE: a factor that is known and the blocks that still need the vertices
+  fast_cache <- new.env(); exact_route <- new.env()
+  fast_exact <- function(h) {
+    key <- tryCatch(h_content_hash(h), error = function(e) NULL); if (is.null(key)) return(NULL)
+    hit <- get0(key, envir = fast_cache, inherits = FALSE); if (!is.null(hit)) return(if (identical(hit, "none")) NULL else hit)
+    out <- tryCatch({
+      hs <- strip_free_h(h)
+      if (any(q2d(hs)[, 1] != 0)) NULL else {
+        bl <- h_split_blocks(hs)
+        vols <- lapply(bl, order_block_volume)
+        known <- !vapply(vols, is.null, logical(1))
+        if (!any(known) && length(bl) < 2) NULL else {
+          fac <- if (any(known)) prod(unlist(vols[known])) else 1
+          if (all(known)) list(done = TRUE, value = fac) else list(done = FALSE, factor = fac, blocks = bl[!known], counted = any(known))
+        }
+      }
+    }, error = function(e) NULL)
+    assign(key, if (is.null(out)) "none" else out, envir = fast_cache)
+    if (!is.null(out)) assign(key, if (isTRUE(out$done)) "counted" else if (isTRUE(out$counted)) "partly counted" else "blocks", envir = exact_route)
+    out
+  }
+  # how an exact volume was obtained, for the text in the cards
+  exact_note <- function(h) {
+    r <- get0(tryCatch(h_content_hash(h), error = function(e) "x"), envir = exact_route, inherits = FALSE)
+    if (identical(r, "counted")) "Calculated exactly (orderings counted, no vertices needed)." else if (identical(r, "partly counted")) "Calculated exactly (partly by counting orderings)." else "Calculated exactly."
+  }
+  # the script of an exact-volume job: one H-representation (with its vertices, if they are there), or independent blocks whose volumes are multiplied
+  exact_job_lines <- function(unbounded) c("suppressMessages(library(rcdd))", "a <- commandArgs(TRUE)", "x <- readRDS(a[1])",
+    "vol1 <- function(h, vin = NULL) {",
+    "  if (any(q2d(h)[, 1] > 0)) return(0)",
+    "  hh <- matrix(as.character(h), ncol = ncol(h)); attr(hh, \"representation\") <- \"H\"",
+    "  vn <- if (!is.null(vin)) q2d(vin) else q2d(scdd(hh)$output)",
+    paste0("  if (any(vn[, 2] == 0)) return(", unbounded, ")"),
+    "  pts <- vn[vn[, 2] == 1, -(1:2), drop = FALSE]",
+    "  if (nrow(pts) <= ncol(pts)) 0 else if (qr(sweep(pts, 2, pts[1, ]), tol = 1e-9)$rank < ncol(pts)) 0 else if (ncol(pts) == 1) diff(range(pts)) else as.numeric(geometry::convhulln(pts, options = \"FA\")$vol)",
+    "}",
+    "vin3 <- if (length(a) >= 3 && file.exists(a[3])) readRDS(a[3]) else NULL",
+    "res <- tryCatch({",
+    "  if (is.list(x) && !is.null(x$blocks)) x$factor * prod(vapply(x$blocks, vol1, numeric(1)))",
+    "  else if (is.list(x) && !is.null(x$h)) vol1(x$h, x$v) else vol1(x, vin3)",
+    "}, error = function(e) NA_real_)",
+    "saveRDS(res, a[2])")
+  # A parameter that appears in no row except its own bounds 0 <= p <= 1 is free: it multiplies the volume by 1 and only makes every calculation
+  # slower and less precise (a 9D model inside a 25D space). Returns the H-representation without such parameters (same volume).
+  strip_free_h <- function(h) {
+    m <- ncol(h) - 2L
+    if (m < 2L) return(h)
+    num <- q2d(h); isb <- hr_is_bound(num)
+    nz <- abs(num[, -(1:2), drop = FALSE]) > 1e-12
+    free <- vapply(seq_len(m), function(j) { r <- which(nz[, j]); length(r) > 0 && all(isb[r]) }, logical(1))
+    if (!any(free)) return(h)
+    if (all(free)) free[1] <- FALSE   # nothing is constrained: one parameter stays (volume 1)
+    drop_rows <- which(isb & rowSums(nz[, free, drop = FALSE]) > 0)
+    keep_rows <- setdiff(seq_len(nrow(h)), drop_rows)
+    keep_cols <- c(1:2, 2L + which(!free))
+    out <- h[keep_rows, keep_cols, drop = FALSE]
+    attr(out, "representation") <- attr(h, "representation")
+    out
+  }
+  # one constraint row as text in the typed form (handles p1, p2, ...): terms with a positive coefficient left, the others right
+  hr_row_text <- function(numrow, labs, handles = FALSE) {
+    cf <- -numrow[-(1:2)]; b <- numrow[2]; eq <- numrow[1] == 1
+    # whole numbers instead of fractions
+    for (mult in 1:120) if (all(abs(cf * mult - round(cf * mult)) < 1e-9) && abs(b * mult - round(b * mult)) < 1e-9) break
+    cf <- round(cf * mult); b <- round(b * mult)
+    nm <- if (handles) paste0("p", seq_along(cf)) else labs
+    term <- function(c, j) if (abs(c) == 1) nm[j] else paste0(abs(c), "*", nm[j])
+    pos <- which(cf > 0); neg <- which(cf < 0)
+    # only negative coefficients (e.g. p1 > 2/5): turn the row around, so that it reads naturally
+    if (length(pos) == 0 && length(neg) > 0 && !eq) {
+      if (length(neg) == 1) { val <- -b / abs(cf[neg]); if (abs(val * 1e4 - round(val * 1e4)) < 1e-9) return(paste0(nm[neg], " > ", format(val, scientific = FALSE))) }
+      lhs2 <- paste(vapply(neg, function(j) term(cf[j], j), character(1)), collapse = " + ")
+      return(paste0(lhs2, " > ", as.character(-b)))
+    }
+    if (length(pos) == 1 && length(neg) == 0 && !eq) { val <- b / cf[pos]; if (abs(val * 1e4 - round(val * 1e4)) < 1e-9) return(paste0(nm[pos], " < ", format(val, scientific = FALSE))) }
+    lhs <- paste(vapply(pos, function(j) term(cf[j], j), character(1)), collapse = " + ")
+    rhs <- paste(vapply(neg, function(j) term(cf[j], j), character(1)), collapse = " + ")
+    # sum(pos) - sum(neg) <= b   ->   sum(pos) <= sum(neg) + b
+    if (!nzchar(lhs)) { lhs <- "0" }
+    if (!nzchar(rhs)) rhs <- as.character(b) else if (b != 0) rhs <- paste0(rhs, if (b > 0) " + " else " - ", abs(b))
+    paste0(lhs, if (eq) " = " else " < ", rhs)
+  }
+  # numbers in the card: powers of ten instead of long digit strings
+  sci_html <- function(x) { x <- sub("([0-9.]+)e([+-]?)([0-9]+)", "\\1 \u00d7 10<sup>\\2\\3</sup>", x); x <- sub("<sup>-", "<sup>\u2212", x, fixed = TRUE); sub("<sup>+", "<sup>", x, fixed = TRUE) }
+  hr_fmt_vol <- function(v) {
+    est <- identical(names(v), "est"); v <- unname(v)
+    if (is.na(v)) return("not finished")
+    if (identical(v, Inf)) return("unbounded")
+    if (v == 0) return("0")
+    txt <- if (v < 1 && v > 1e-3) paste0(format(signif(v, 4), scientific = FALSE), " (1/", format(round(1 / v, 1), scientific = FALSE), ")") else format(signif(v, 4), scientific = v < 1e-3)
+    if (est) paste0("\u2248 ", txt, " (estimated)") else txt
+  }
+  hr_fmt_ratio <- function(v, v0) {
+    v <- unname(v); v0 <- unname(v0)
+    if (is.na(v) || is.na(v0)) return("-")
+    if (identical(v, Inf)) return("unbounded")
+    if (v0 == 0) return(if (v > 0) "volume gained" else "-")
+    format(signif(v / v0, 3), scientific = FALSE)
+  }
+  # constraints clicked directly in a card of the H-representation (see the JS next to decorate())
+  observeEvent(input$hr_rows, {
+    x <- input$hr_rows; nm <- x$name
+    h <- isolate(h_reactive[[nm]]); if (is.null(h)) return()
+    rows <- suppressWarnings(as.integer(unlist(x$rows)))
+    num <- q2d(h)
+    nontriv <- which(!hr_is_bound(num))
+    sel <- intersect(rows, nontriv)
+    if (length(sel) == 0 && !(x$action %in% c("project", "skip", "addproj", "moreproj", "loo"))) return()
+    labelsel <- paste(match(sel, nontriv), collapse = ", ")
+    send <- function(html) session$sendCustomMessage("hr_card_result", list(name = nm, html = html))
+    skip_btn <- " <button type=button class=fairy-hr-skip data-a=skip title=\"Stop the estimate (there is no volume then)\">Skip estimate</button>"
+    skip_exact_btn <- " <button type=button class=fairy-hr-skip data-a=skip title=\"Skip the exact calculation: the volume is estimated instead\">Skip exact</button>"
+    skip_for <- function(txt) if (grepl("estimat", txt)) skip_btn else skip_exact_btn   # the text says which phase runs: exact or estimate
+    if (identical(x$action, "loo")) {
+      # every parameter that appears in a constraint is left out in turn; the largest possible Bayes factor without it is compared with that of the model
+      cn <- colnames(h)[-(1:2)]
+      nzm <- abs(num[, -(1:2), drop = FALSE]) > 1e-12
+      cand <- which(colSums(nzm[nontriv, , drop = FALSE]) > 0)
+      if (any(num[, 1] != 0)) { send("This overview needs a model with a volume: it does not work for models with equalities."); return() }
+      if (length(cand) < 2) { send("This overview needs at least two parameters that appear in a constraint."); return() }
+      if (length(cand) > 40) { send("This model has more than 40 constrained parameters: too many for this overview."); return() }
+      if (exists(nm, envir = hr_proj_last, inherits = FALSE)) rm(list = nm, envir = hr_proj_last)
+      hr_drop(paste0("projvol|", nm)); hr_drop(paste0("more|", nm))
+      send(paste0("Leaving each of the ", length(cand), " parameters out in turn \u2026 <span class=fairy-hr-timer data-phase=loo data-limit=180></span> <button type=button class=fairy-hr-skip data-a=skip title=\"Stop the overview\">Skip</button>"))
+      hr_start(paste0("proj|", nm), hr_proj_file(), list(list(h = h, drops = as.list(cand))), limit = 180, raw = TRUE,
+        on_done = function(res) {
+          hps <- res[[1]]
+          if (is.null(hps) || length(hps) != length(cand)) { send("The projections took too long for this model."); return() }
+          okp <- !vapply(hps, is.null, logical(1))
+          if (!any(okp)) { send("The projections took too long for this model."); return() }
+          full <- hr_reduced_h(h, nontriv, integer(0))
+          head <- "<b>Which parameters matter?</b> Each parameter is left out in turn."
+          hr_volumes_async(paste0("projvol|", nm), c(list(full), hps[okp]), vin = list(v_vertices_for(nm)),
+            on_status = function(txt) send(paste0(head, "<br>", txt, skip_for(txt))),
+            on_done = function(v, skipped) {
+              v0 <- unname(v[1]); vv <- unname(v[-1]); est <- names(v) == "est"
+              fb <- function(b) if (!is.finite(b)) "-" else if (b >= 1e6) sci_html(format(signif(b, 4), scientific = TRUE)) else format(signif(b, 4), scientific = FALSE)
+              if (!is.finite(v0) || v0 <= 0) { send(paste0(head, "<br>The volume of the model itself could not be calculated", if (skipped) " (skipped)." else ".")); return() }
+              lost <- vv / v0   # how many times smaller the largest possible Bayes factor gets
+              ord <- order(-ifelse(is.finite(lost), lost, -Inf))
+              pn <- tex_name(cn[cand[okp]])
+              rows_html <- vapply(ord, function(k) paste0("<tr><td>\\(", pn[k], "\\)</td><td>", if (est[k + 1]) "\u2248 " else "", fb(1 / vv[k]), "</td><td>",
+                if (is.finite(lost[k])) paste0("\u00f7 ", format(signif(lost[k], 3), scientific = FALSE, big.mark = ",")) else "-", "</td></tr>"), character(1))
+              how <- if (any(est)) "<i>Values with \u2248 are estimated with Cooling Bodies, the others are calculated exactly.</i>" else paste0("<i>", sub("Calculated", "All volumes calculated", exact_note(full)), "</i>")
+              miss <- if (any(!okp)) paste0("<br><i>", sum(!okp), " parameter(s) could not be projected in time.</i>") else ""
+              send(paste0(head, "<br>Largest possible Bayes factor of the model: <b>", if (est[1]) "\u2248 " else "", fb(1 / v0), "</b>.",
+                "<div class=fairy-loo-wrap><table class=fairy-loo-tbl><tr><th>Without</th><th>largest possible Bayes factor</th><th>that is</th></tr>", paste(rows_html, collapse = ""), "</table></div>",
+                "A parameter high in the list contributes a lot to the prediction; one at the bottom could be saved. ", how, miss))
+            })
+        },
+        on_cancel = function() send("Skipped."))
+      return()
+    }
+    if (identical(x$action, "project")) {
+      # leave the greyed-out parameters out: the projection of the model onto the others
+      drop_par <- suppressWarnings(as.integer(unlist(x$drop)))
+      cn <- colnames(h)[-(1:2)]
+      gidx <- match_par(param_base_name(cn), isolate(probs_reactive$value)[, 2])
+      dropcols <- which(gidx %in% drop_par)
+      if (length(dropcols) == 0) { send("Every parameter is still marked. Unmark the ones you want to drop (click them in the list on the left), then press the button again."); return() }
+      if (length(dropcols) >= length(cn)) { send("At least one parameter has to stay."); return() }
+      kept <- setdiff(seq_along(cn), dropcols)
+      kept_tex <- tex_name(cn[kept])
+      dropped_tex <- tex_name(cn[dropcols])
+      hr_drop(paste0("projvol|", nm))
+      send(paste0("Projecting onto the marked parameters \u2026", " <button type=button class=fairy-hr-skip data-a=skip title=\"Skip the projection\">Skip</button>"))
+      hr_start(paste0("proj|", nm), hr_proj_file(), list(list(h = h, drop = dropcols)), limit = 60, raw = TRUE,
+        on_done = function(res) {
+          hp <- res[[1]]
+          if (is.null(hp)) { send("The projection took too long or the model is too large. Try to drop fewer parameters."); return() }
+          colnames(hp) <- c("", "", cn[kept])
+          hpn <- q2d(hp)
+          show <- which(!hr_is_bound(hpn))
+          lines <- if (length(show)) vapply(show, function(r) paste0("\\(", hr_row_tex(hpn[r, ], kept_tex), "\\)"), character(1)) else character(0)
+          if (exists(nm, envir = hr_proj_last, inherits = FALSE)) rm(list = nm, envir = hr_proj_last)
+          if (length(show) && ncol(h) - 2L == nrow(isolate(probs_reactive$value))) {
+            spec_p <- paste(vapply(show, function(r) { fr <- numeric(ncol(h)); fr[1:2] <- hpn[r, 1:2]; fr[2 + kept] <- hpn[r, -(1:2)]; hr_row_text(fr, character(0), handles = TRUE) }, character(1)), collapse = "; ")
+            assign(nm, list(spec = spec_p, new_name = paste0(nm, "_proj_p", paste(sort(unique(gidx[kept])), collapse = "_p"))), envir = hr_proj_last)
+          }
+          # short names when there are many parameters; the volume line (with Skip) comes first, the constraints below in a small box
+          kept_txt <- if (length(kept) <= 6) paste0("\\(", paste(kept_tex, collapse = ", "), "\\)") else paste0("the other ", length(kept), " parameters")
+          drop_txt <- if (length(dropcols) <= 6) paste0("\\(", paste(dropped_tex, collapse = ", "), "\\)") else paste0(length(dropcols), " parameters")
+          head <- paste0("<b>Projection</b> onto ", kept_txt, " (without ", drop_txt, ").")
+          body <- if (length(lines)) paste0("<div class=fairy-proj-count>The model still says (", length(lines), if (length(lines) == 1) " constraint" else " constraints", "):</div><div class=fairy-proj-lines>",
+                                            paste0("<div>", lines, "</div>", collapse = ""), "</div>")
+                  else "<br><i>No constraint is left: the model says nothing about these parameters alone.</i>"
+          send(paste0(head, "<br>Calculating the exact volume \u2026 <span class=fairy-hr-timer data-phase=exact data-limit=120></span>", skip_exact_btn, body))
+          full <- hr_reduced_h(h, nontriv, integer(0))
+          assign(nm, list(full = full, hp = hp), envir = hr_proj_h)
+          hr_volumes_async(paste0("projvol|", nm), list(full, hp), vin = list(v_vertices_for(nm), NULL),
+            on_status = function(txt) send(paste0(head, "<br>", txt, skip_for(txt), body)),
+            on_done = function(v, skipped) {
+              fv <- function(z) if (skipped && is.na(unname(z))) "skipped" else sci_html(sub(" \\(.*$", "", hr_fmt_vol(z)))
+              bf <- function(z) { z <- unname(z); if (is.na(z)) "-" else if (z == 0) "unbounded" else { b <- 1 / z; if (b >= 1e6) sci_html(format(signif(b, 4), scientific = TRUE)) else format(signif(b, 4), scientific = FALSE) } }
+              est2 <- identical(names(v)[2], "est")
+              cbs <- hr_cb_settings(); how <- if (est2) " <i>Estimated with Cooling Bodies.</i> <button type=button class=fairy-hr-more data-a=more data-main=CB>Other approximations</button>" else paste0(" <i>", exact_note(hp), "</i>")
+              send(paste0(head, "<br>Volume of the projection: <b>", fv(v[2]), "</b>; largest possible Bayes factor: <b>", bf(v[2]),
+                "</b> (for the full model with all parameters: ", bf(v[1]), ").", how, body))
+            })
+        },
+        on_cancel = function() send("Skipped."))
+      return()
+    }
+    # the volumes of the model and of the reduced model; limit = seconds for the exact computation (0: go on with the algorithm at once, as after Skip)
+    do_calc <- function(limit) {
+      hr_drop(paste0("more|", nm))
+      hl <- list(hr_reduced_h(h, nontriv, integer(0)), hr_reduced_h(h, nontriv, sel))
+      if (!is.null(v_vertices_for(nm))) message("H-tab volume of ", nm, ": vertices of the V-representation reused")
+      hr_volumes_async(paste0("vol|", nm), hl, limit_exact = limit, vin = list(v_vertices_for(nm), NULL), on_status = function(txt) send(paste0(txt, skip_for(txt))),
+        on_done = function(v, skipped) {
+          fv <- function(z) if (skipped && is.na(unname(z))) "skipped" else sub(" \\(.*$", "", hr_fmt_vol(z))
+          ratio <- hr_fmt_ratio(v[2], v[1])
+          k <- length(sel)
+          line2 <- paste0("Without the ", if (k > 1) paste0(k, " marked constraints") else "marked constraint", ": <b>", fv(v[2]), "</b>",
+            if (is.finite(v[1]) && v[1] > 0 && is.finite(v[2])) paste0("<br>That is <b>", ratio, " times</b> the volume with all constraints.") else "")
+          eq_note <- if (isTRUE(unname(v[2]) == 0) && any(num[setdiff(nontriv, sel), 1] == 1)) "<br><i>The volume stays 0 as long as an equality is left: mark the equality too.</i>" else ""
+          more_btn <- if (any(names(v) == "est")) "<br><button type=button class=fairy-hr-more data-a=more data-main=CB>Other approximations</button>" else ""
+          cbs0 <- hr_cb_settings()
+          method_note <- if (any(names(v) == "est")) "<br><i>Estimated with Cooling Bodies.</i>" else paste0("<br><i>", exact_note(hl[[2]]), "</i>")
+          send(paste0("Volume of the model: <b>", fv(v[1]), "</b><br>", line2, eq_note, method_note, more_btn))
+        })
+    }
+    if (identical(x$action, "skip")) {
+      running <- vapply(c("vol|", "more|", "proj|", "projvol|"), function(pf) !is.null(get0(paste0(pf, nm), envir = hr_runs, inherits = FALSE)), logical(1))
+      if (!any(running)) { if (length(sel) > 0) do_calc(0) }   # nothing running yet (Skip came before the start)
+      else { hr_cancel(paste0("vol|", nm)); hr_cancel(paste0("more|", nm)); hr_cancel(paste0("proj|", nm)); hr_cancel(paste0("projvol|", nm)) }
+    } else if (identical(x$action, "calc")) {
+      do_calc(120)
+    } else if (x$action %in% c("more", "moreproj")) {
+      # the same two volumes (all constraints, marked ones left out; or the full model and its projection) with every algorithm of the Parsimony tab, side by side
+      is_proj <- identical(x$action, "moreproj")
+      if (is_proj) {
+        ph <- get0(nm, envir = hr_proj_h, inherits = FALSE)
+        if (is.null(ph)) { send("Press the projection button first."); return() }
+        hl <- list(ph$full, ph$hp)
+      } else hl <- list(hr_reduced_h(h, nontriv, integer(0)), hr_reduced_h(h, nontriv, sel))
+      ex <- vapply(hl, function(hh) { ch <- get0(h_content_hash(hh), envir = hr_cache, inherits = FALSE); if (!is.null(ch) && !isTRUE(ch$est)) ch$v else NA_real_ }, numeric(1))
+      algos_all <- c(CB = "Cooling Bodies", SOB = "Seq. of Balls", CG = "Cooling Gaussian")
+      sel_al <- as.character(unlist(x$algos))
+      algos <- if (length(sel_al)) algos_all[names(algos_all) %in% sel_al] else algos_all
+      send_more <- function(html) session$sendCustomMessage("hr_card_result", list(name = nm, html = html, target = "more"))
+      # Cooling Bodies was already used for the volume shown above: its numbers are taken from the memory, not calculated again
+      cb_cached <- vapply(hl, function(hh) { ch <- get0(h_content_hash(hh), envir = hr_cache, inherits = FALSE); if (!is.null(ch) && isTRUE(ch$est)) ch$v else NA_real_ }, numeric(1))
+      cb_known <- !anyNA(cb_cached)
+      need <- names(algos)[!(names(algos) == "CB" & cb_known)]
+      vals0 <- list(); if ("CB" %in% names(algos) && cb_known) vals0$CB <- unname(cb_cached)
+      show_more <- function(vals) {
+        shortv <- function(z) sci_html(sub("^\u2248 ", "", sub(" \\(1/[0-9.]+\\)", "", sub(" \\(estimated\\)$", "", hr_fmt_vol(setNames(z, "est"))))))
+        l1 <- if (is_proj) "full model" else "all"; l2 <- if (is_proj) "projection" else "reduced"
+        rows_html <- vapply(names(algos), function(a) {
+          v2 <- vals[[a]]
+          paste0("<div class=fairy-hr-algorow><b>", algos[[a]], "</b> (estimated", if (a == "CB" && cb_known && !("CB" %in% need)) ", as above" else "", ")<br>", l1, ": ", shortv(v2[1]), "<br>", l2, ": ", shortv(v2[2]), "<br>ratio: ", hr_fmt_ratio(v2[2], v2[1]), "</div>")
+        }, character(1))
+        exact_row <- if (any(!is.na(ex))) paste0("<div class=fairy-hr-algorow><b>Exact</b><br>", l1, ": ", if (is.na(ex[1])) "-" else sci_html(sub(" \\(.*$", "", hr_fmt_vol(ex[1]))), "<br>", l2, ": ", if (is.na(ex[2])) "-" else sci_html(sub(" \\(.*$", "", hr_fmt_vol(ex[2]))), "</div>") else ""
+        tab <- paste0("<div class=fairy-hr-algolist>", exact_row, paste(rows_html, collapse = ""), "</div><i>The estimates can differ from each other.</i>")
+        send_more(paste0(if (is_proj) "Volume of the full model and of its projection, by method:" else "Volume of the model (all) and of the reduced model (marked constraints left out), by method:", tab))
+      }
+      if (length(need) == 0) { show_more(vals0[names(algos)]); return() }
+      inp <- list()
+      for (a in need) for (hh in hl) {
+        numh <- q2d(strip_free_h(hh)); inp[[length(inp) + 1]] <- list(A = -numh[, -(1:2), drop = FALSE], b = numh[, 2], settings = hr_algo_settings(a))
+      }
+      send_more(paste0("Calculating ", paste(algos[need], collapse = ", "), " \u2026", skip_btn))
+      hr_start(paste0("more|", nm), hr_est_file(), inp, limit = Inf,
+        on_done = function(ve) {
+          vals <- vals0
+          for (k in seq_along(need)) vals[[need[k]]] <- c(ve[2 * k - 1], ve[2 * k])
+          show_more(vals[names(algos)])
+        },
+        on_cancel = function() send_more("Skipped."))
+    } else if (identical(x$action, "addproj")) {
+      pl <- get0(nm, envir = hr_proj_last, inherits = FALSE)
+      if (is.null(pl)) { showNotification("Nothing to add: either the projection is not ready yet, or no constraint is left, or this model has other probabilities than the input page.", type = "warning"); return() }
+      n <- isolate(counter_input$n)
+      updateTabsetPanel(session, "tabs", selected = "Input")
+      shinyjs::delay(700, {
+        pending_relations_restore(c(rep(NA_character_, n), pl$spec))
+        pending_relations_name_restore(c(rep(NA_character_, n), pl$new_name))
+        counter_input$n <- n + 1
+        showNotification(paste0("Added ", pl$new_name, ". Press Go to compute it."), type = "message", duration = 6)
+      })
+    } else if (identical(x$action, "add")) {
+      n <- isolate(counter_input$n)
+      if (ncol(h) - 2L != nrow(isolate(probs_reactive$value))) {
+        showNotification("This model has other probabilities than the input page (an unpacked or derived model): it cannot be added as a row.", type = "warning"); return()
+      }
+      spec <- paste(vapply(setdiff(nontriv, sel), function(r) hr_row_text(num[r, ], character(0), handles = TRUE), character(1)), collapse = "; ")
+      new_name <- paste0(nm, "_without_", paste(match(sel, nontriv), collapse = "_"))
+      updateTabsetPanel(session, "tabs", selected = "Input")
+      shinyjs::delay(700, {
+        pending_relations_restore(c(rep(NA_character_, n), spec))
+        pending_relations_name_restore(c(rep(NA_character_, n), new_name))
+        counter_input$n <- n + 1
+        showNotification(paste0("Added ", new_name, ". Press Go to compute it."), type = "message", duration = 6)
+      })
+    }
+  })
   # "Mixture model": adds a model row standing in for a mixture of the
   # selected models, same as the intersection button above except the
   # new row's Unique Model Specification box is shown disabled/grayed
@@ -14222,7 +15964,7 @@ server <- shinyServer(function(input, output, session) {
       tags$p(class = "fairy-combo-help", "Pick two or more models for a mixture."),
       if (any(vapply(seq_len(n), is_h_only_row, logical(1))))
         tags$p(class = "fairy-combo-help", style = "font-style:italic;",
-          "Models unpacked across items can only be combined with other unpacked models that have the same number of items for every probability. The app only checks that; you decide that item k of a probability means the same thing in both models."),
+          "Models made by replication (across labs or units) or unpacked across items can only be combined with other such models that have the same number of labs, replicates or items for every parameter. The app only checks that; you decide that lab, replicate or item k of a parameter means the same thing in both models."),
       checkboxGroupInput("mixture_model_picker", NULL,
         choices = setNames(seq_len(n), model_names)),
       uiOutput("combo_warn_mix"),
@@ -14542,7 +16284,8 @@ server <- shinyServer(function(input, output, session) {
       cl <- gsub("\\s+", "", spec_eq_rows(txt))
       old_keys <- isolate(equality_clause_keys$value[[key]])
       old_tol <- isolate(equality_tolerances_reactive$value[[key]])
-      if (is.null(old_keys) || identical(old_keys, cl)) {
+      # an empty list of old equations (the text box was still empty while a saved file or link was loading) is no basis for moving tolerances
+      if (is.null(old_keys) || length(old_keys) == 0 || identical(old_keys, cl)) {
         if (!identical(old_keys, cl)) equality_clause_keys$value[[key]] <- cl
         next
       }
@@ -15017,6 +16760,14 @@ server <- shinyServer(function(input, output, session) {
                 `data-tooltip` = "Show as typed input",
                 style = "padding:2px 7px; font-size:11px; border-radius:6px; min-width:0;"
               ),
+              # the picture of a labs model (needs the exact H-representation of the base model, so Go first)
+              if (!is.null(item_model_spec_idx$value[[as.character(i)]]) && {
+                  sx <- mytable_items_reactive$value[[item_model_spec_idx$value[[as.character(i)]]]]; !is.null(sx) && !is.null(sx$labs) }) actionButton(
+                paste0("items_pic_btn_", i), label = NULL, icon = icon("diagram-project"),
+                class = "btn action-button fairy-eq-tol-btn fairy-tooltip",
+                `data-tooltip` = "Show the picture of the labs model",
+                style = "padding:2px 7px; font-size:11px; border-radius:6px; min-width:0;"
+              ),
               # Duplicates this row into a new, independent model row —
               # its repeated-items spec too, if it has one — a starting
               # point for trying a variant without losing or overwriting
@@ -15307,7 +17058,7 @@ server <- shinyServer(function(input, output, session) {
     # a comment paragraph, wrapped
     cm <- function(x, width = 76) paste0("# ", strwrap(x, width = width))
     n_rows <- isolate(counter_input$n)
-    n_p <- isolate(counter$n)
+    n_p <- as.integer(isolate(counter$n))
     shared <- trimws(isolate(input[["add_for_all_models"]]) %||% "")
     row_name <- vapply(seq_len(n_rows), function(i) isolate(input[[paste0("textin_relations_name", i)]]) %||% paste0("m", i), character(1))
     dms <- isolate(derived_model_sources$value)
@@ -15701,7 +17452,11 @@ server <- shinyServer(function(input, output, session) {
         param_factors = setNames(as.integer(unlist(pf)), names(pf)),
         factor_types = unlist(s$factor_types),
         eps_per_param = if (is.null(eps_pp)) NULL else setNames(as.numeric(unlist(eps_pp)), names(eps_pp)),
-        lists = if (is.null(s$lists)) NULL else unlist(s$lists)
+        lists = if (is.null(s$lists)) NULL else unlist(s$lists),
+        labs = if (is.null(s$labs)) NULL else list(names = as.character(unlist(s$labs$names)),
+                 present = lapply(s$labs$present, function(v) as.logical(unlist(v))),
+                 kind = if (is.null(s$labs$kind)) NULL else as.character(s$labs$kind),
+                 counts = if (is.null(s$labs$counts)) NULL else as.integer(unlist(s$labs$counts)))
       )
     })
   }
@@ -16630,33 +18385,43 @@ server <- shinyServer(function(input, output, session) {
   # a single name, until the V-representation DT header fix passed a whole
   # column-name vector at once and crashed with "condition has length > 1".
   tex_name <- function(nm) {
-    # Items-expanded column names already carry their OWN LaTeX
-    # structure — base^{(\text{group},level)}, see cn_factors in
-    # build_items_h_core — so only the base portion in front of that
-    # structure is a raw probability name that might need \text{}
-    # wrapping. The previous version ran the whole string (base AND
-    # superscript together) through one check and, for any custom name,
-    # wrapped the ENTIRE thing — superscript included — in an outer
-    # \text{...}. \text{}'s content is literal text and can't itself
-    # contain a nested ^{...}/\text{...} structure, so MathJax failed to
-    # parse the result and fell back to showing the raw, unrendered
-    # LaTeX source (exactly what got reported for any items-expanded
-    # model using custom probability names). Split off the "^{...}"
-    # suffix first (if any — a replication name's own outer brace pair,
-    # e.g. "{p_{1}}^{(2)}", counts as part of the base, not the suffix,
-    # same as the old regex's optional trailing group did), wrap only
-    # the base, then reattach the suffix untouched.
-    base_of   <- sub("\\^\\{.*$", "", nm)
-    suffix_of <- ifelse(grepl("\\^\\{", nm), sub("^[^\\^]+", "", nm), "")
-    is_default <- grepl("^\\{?p_\\{[0-9]+\\}\\}?$", base_of)
-    base_tex <- ifelse(is_default, base_of, paste0("\\text{", gsub("_", " ", base_of), "}"))
-    paste0(base_tex, suffix_of)
+    # A name behaves like LaTeX. Anything that looks like TeX (a command such as \heartsuit, a ^ or a { }, or $...$ / \(...\)
+    # around it) is set as a formula exactly as typed: P^{\heartsuit}_{C}, P^\heartsuit_C, \alpha, p_{\heartsuit}, x^2 all work.
+    # A plain name such as success_rate is shown as text (underscores as spaces), as before.
+    # The only structure the app adds itself is the items suffix ^{(group,level)} of an unpacked model: it is split off first and
+    # put behind the name in braces, so a name with its own ^ or _ does not run into a double superscript.
+    one <- function(x) {
+      if (is.na(x) || !nzchar(trimws(x))) return(x)
+      x <- trimws(x)
+      x <- sub("^\\$(.*)\\$$", "\\1", x)
+      x <- sub("^\\\\\\((.*)\\\\\\)$", "\\1", x)
+      sfx <- ""
+      m <- regexpr("\\^\\{\\(.*\\)\\}$", x)
+      if (m > 0) { sfx <- substr(x, m, nchar(x)); x <- substr(x, 1, m - 1) }
+      is_tex <- grepl("\\\\[A-Za-z]|\\^|\\$|[{}]", x)
+      # a subscript typed the short way, p_1 or x_i (digits or one letter after the underscore), is a subscript as in LaTeX; success_rate stays text
+      if (!is_tex) {
+        m2 <- regmatches(x, regexec("^([^_]+)_([0-9]+|[A-Za-z])$", x))[[1]]
+        if (length(m2) == 3) { x <- paste0(m2[2], "_{", m2[3], "}"); is_tex <- TRUE }
+      }
+      base_tex <- if (is_tex) { if (nzchar(sfx) && grepl("\\^", x) && !grepl("^\\{.*\\}$", x)) paste0("{", x, "}") else x } else paste0("\\text{", gsub("_", " ", x), "}")
+      paste0(base_tex, sfx)
+    }
+    vapply(nm, one, character(1), USE.NAMES = FALSE)
   }
 
   # Same base-name split tex_name uses (an items-expanded column's
   # "^{...}" suffix is which COPY, not which parameter), so every copy
   # of one parameter shares one color regardless of table layout.
-  param_base_name <- function(nm) sub("\\^\\{.*$", "", nm)
+  # Only the items suffix "^{(group,level)}" is cut off. A name with a TeX symbol of its own, P^{\\looparrowright}_{C}, keeps
+  # everything: cutting at the first "^{" turned all six names into "P", so every probability got the same colour.
+  param_base_name <- function(nm) sub("\\^\\{\\(.*\\)\\}$", "", nm)
+  # match a base name against the app's probability names; a name that tex_name put in braces (to avoid a double superscript) is also tried without them
+  match_par <- function(base, global) {
+    idx <- match(base, global); na <- is.na(idx)
+    if (any(na)) idx[na] <- match(sub("^\\{(.*)\\}$", "\\1", base[na]), global)
+    idx
+  }
 
   # A fixed, colorblind-conscious qualitative palette, cycled by each
   # parameter's position among the app's probabilities — assigns the
@@ -16679,7 +18444,7 @@ server <- shinyServer(function(input, output, session) {
   param_color_map <- function(p_names, global_order = NULL) {
     base <- param_base_name(p_names)
     if (!is.null(global_order) && length(global_order) > 0) {
-      idx <- match(base, global_order)
+      idx <- match_par(base, global_order)
       missing <- which(is.na(idx))
       if (length(missing) > 0) {
         extra_uniq <- unique(base[missing])
@@ -16708,13 +18473,25 @@ server <- shinyServer(function(input, output, session) {
   plain_axis_name <- function(nm) {
     # plotly tick text understands <sub>/<sup>: p_{2}^{(1)} reads like the H-description, p<sub>2</sub><sup>(1)</sup>
     sub_p <- function(b) {
+      if (grepl("^[^_{}]+_([0-9]+|[A-Za-z])$", b)) return(sub("^([^_]+)_(.+)$", "\\1<sub>\\2</sub>", b))
       # only the default names p_{1}; a typed name such as success_rate keeps its underscore
       if (grepl("^[^_]+_\\{[^}]+\\}$", b)) return(sub("^([^_]+)_\\{([^}]+)\\}$", "\\1<sub>\\2</sub>", b))
       b <- gsub("[{}]", "", b)
       if (grepl("^[A-Za-z]+[0-9]+$", b)) return(sub("^([A-Za-z]+)([0-9]+)$", "\\1<sub>\\2</sub>", b))
       b
     }
+    # a name with a TeX symbol such as P^{\looparrowright}_{C}: symbols as characters, ^{..} and _{..} as <sup>/<sub>
+    tex_name_plain <- function(x) {
+      sym <- c("\\looparrowright" = "\u21ac", "\\heartsuit" = "\u2661", "\\diamondsuit" = "\u2662", "\\clubsuit" = "\u2663", "\\spadesuit" = "\u2660",
+               "\\alpha" = "\u03b1", "\\beta" = "\u03b2", "\\gamma" = "\u03b3", "\\theta" = "\u03b8", "\\mu" = "\u03bc", "\\pi" = "\u03c0")
+      for (k in names(sym)) x <- gsub(k, sym[[k]], x, fixed = TRUE)
+      x <- gsub("\\^\\{([^{}]*)\\}", "<sup>\\1</sup>", x)
+      x <- gsub("_\\{([^{}]*)\\}", "<sub>\\1</sub>", x)
+      x <- gsub("\\^([^<{ ])", "<sup>\\1</sup>", x)
+      gsub("_([^<{ ])", "<sub>\\1</sub>", x)
+    }
     vapply(nm, function(x) {
+      if (grepl("\\\\[A-Za-z]+", x) && !grepl("\\\\text\\{", x)) return(tex_name_plain(x))
       if (!grepl("\\^\\{", x)) return(sub_p(x))
       # current items columns: "p_{1}^{(2)}" -> p<sub>1</sub><sup>(2)</sup>
       if (grepl("^.*\\^\\{\\([0-9]+\\)\\}$", x))
@@ -17314,14 +19091,29 @@ server <- shinyServer(function(input, output, session) {
 
   #### Function to extract In/equalities from Input ####
 
-  extract_info <- function(test, loop_numb_models, func_mytable_input) {
+  # a row "sum a_i p_i <= r" as readable text: positive terms left, negative ones (negated) right
+  implied_row_text <- function(a, r) {
+    cf <- rcdd::q2d(a); rv <- rcdd::q2d(r)
+    if (sum(pmax(cf, 0)) <= rv + 1e-12) return(NULL)            # holds anyway because of 0 <= p <= 1
+    fmt <- function(x) { x <- abs(x); if (abs(x - 1) < 1e-9) "" else format(round(x, 3), nsmall = 0) }
+    term <- function(i) paste0(fmt(cf[i]), "p", i)
+    pos <- which(cf > 1e-12); neg <- which(cf < -1e-12)
+    if (!length(pos)) return(paste0(paste(vapply(neg, term, ""), collapse = " + "), " \u2265 ", format(round(-rv, 3), nsmall = 0)))
+    L <- paste(vapply(pos, term, ""), collapse = " + ")
+    R <- if (length(neg)) paste(vapply(neg, term, ""), collapse = " + ") else ""
+    if (abs(rv) > 1e-12) R <- if (nzchar(R)) paste0(R, if (rv > 0) " + " else " - ", format(round(abs(rv), 3), nsmall = 0)) else format(round(rv, 3), nsmall = 0)
+    if (!nzchar(R)) R <- "0"
+    paste0(L, " \u2264 ", R)
+  }
+
+  extract_info <- function(test, loop_numb_models, func_mytable_input, preview_tol = NULL) {
     check_input <- paste(func_mytable_input[, 2], collapse = ";")
 
     # only real numbers after a p count; an empty match (p_{1}, a lone p) used to turn this into NA and broke the whole session
     p_nums <- suppressWarnings(as.numeric(unlist(str_extract_all(check_input, "(?<=p)[0-9]+"))))
     max_p <- if (any(!is.na(p_nums))) max(p_nums, na.rm = TRUE) else NA_real_
 
-    if (!is.na(max_p) && isTRUE(counter$n < max_p)) counter$n <- max_p
+    if (is.null(preview_tol) && !is.na(max_p) && isTRUE(counter$n < max_p)) counter$n <- max_p
 
     probs <- data.frame()
 
@@ -17381,7 +19173,7 @@ server <- shinyServer(function(input, output, session) {
     # bounds ("limits") get appended below — this is what lets the
     # theory-building notes distinguish a genuinely redundant typed clause
     # from one of the routine, expected-to-be-redundant automatic bounds.
-    n_user_clauses_reactive$value <- length(Filter(nzchar, trimws(unlist(str_split(test, ";")))))
+    if (is.null(preview_tol)) n_user_clauses_reactive$value <- length(Filter(nzchar, trimws(unlist(str_split(test, ";")))))
 
     test <- paste0(test, ";", limits, collapse = "")
 
@@ -17855,6 +19647,7 @@ server <- shinyServer(function(input, output, session) {
     ineq_eq_left <- matrix(NA, ncol = numb_p, nrow = numb_equl_ineq)
     ineq_eq_right <- rep(NA, numb_equl_ineq)
     all_operators <- rep(NA, numb_equl_ineq)
+    eq_single_side <- rep(FALSE, numb_equl_ineq)   # one side of the relation is a single probability (no sum, no constant)
 
     ###
 
@@ -17930,6 +19723,7 @@ server <- shinyServer(function(input, output, session) {
       ineq_eq_left[loop_relations, -as.numeric(unlist(total_rcdd_leftside[1, ]))] <- "0"
       ineq_eq_right[loop_relations] <- total_rcdd_rightside[3, ]
       all_operators[loop_relations] <- actual_relations_operator
+      { cf <- rcdd::q2d(ineq_eq_left[loop_relations, ]); eq_single_side[loop_relations] <- actual_relations_operator == "equal" && (sum(cf > 0) == 1 || sum(cf < 0) == 1) }
     }
 
     #### approx equal
@@ -17950,7 +19744,8 @@ server <- shinyServer(function(input, output, session) {
     # converted to the below/below pair below. This replaces the old
     # single per-model tune_knob that was applied uniformly to every "="
     # in a model.
-    tol_vec <- equality_tolerances_reactive$value[[as.character(loop_numb_models)]]
+    tol_vec <- if (!is.null(preview_tol)) preview_tol else equality_tolerances_reactive$value[[as.character(loop_numb_models)]]
+    preview_added <- NULL
 
     keep_as_equal <- rep(TRUE, length(all_operators))
     eq_occurrence <- 0
@@ -17978,6 +19773,14 @@ server <- shinyServer(function(input, output, session) {
     }
 
     if (length(add_all_operators) > 0) {
+      # the orderings that follow across the relaxed equalities stay (p1 >= p2 = p3: still p1 >= p3)
+      imp <- implied_across_relaxed(ineq_eq_left, ineq_eq_right, all_operators, !keep_as_equal, usable = eq_single_side)
+      if (!is.null(imp)) {
+        add_ineq_eq_left <- rbind(add_ineq_eq_left, imp$left)
+        add_ineq_eq_right <- c(add_ineq_eq_right, imp$right)
+        add_all_operators <- c(add_all_operators, imp$ops)
+        preview_added <- imp
+      }
       ineq_eq_left <- ineq_eq_left[keep_as_equal, , drop = FALSE]
       ineq_eq_right <- ineq_eq_right[keep_as_equal]
       all_operators <- all_operators[keep_as_equal]
@@ -17988,6 +19791,9 @@ server <- shinyServer(function(input, output, session) {
     }
 
 
+
+    # preview for the tolerance window: only report what the approximation adds, write nothing
+    if (!is.null(preview_tol)) return(preview_added)
 
     all_operators_reactive$value <- all_operators
     ineq_eq_left_reactive$value <- ineq_eq_left
@@ -18099,6 +19905,38 @@ server <- shinyServer(function(input, output, session) {
       return()
     }
 
+    # Only the NAMES of the probabilities changed (nothing else): the numbers of the results stay, so the results are renamed in place
+    # (H- and V-representations of all models, intersections and mixtures) and nothing is calculated again.
+    old_snap_rn <- isolate(last_recomputed_snapshot())
+    if (!is.null(old_snap_rn) && length(old_snap_rn$p_names) == length(current_snap$p_names) &&
+        !identical(as.character(old_snap_rn$p_names), as.character(current_snap$p_names)) &&
+        NROW(current_snap$items) == 0 && NROW(old_snap_rn$items) == 0) {
+      a_rn <- old_snap_rn; b_rn <- current_snap; a_rn$p_names <- NULL; b_rn$p_names <- NULL
+      if (snap_same(a_rn, b_rn)) {
+        old_pn <- as.character(old_snap_rn$p_names); new_pn <- as.character(current_snap$p_names)
+        relabel_cols <- function(x) {
+          cn <- colnames(x)
+          if (length(cn) == length(old_pn) + 2L && identical(as.character(cn[-(1:2)]), old_pn)) { colnames(x) <- c(cn[1:2], new_pn); x } else NULL
+        }
+        for (m_rn in isolate(names(h_reactive))) {
+          h_new <- relabel_cols(isolate(h_reactive[[m_rn]]))
+          if (!is.null(h_new)) h_reactive[[m_rn]] <- h_new
+        }
+        for (m_rn in isolate(names(h_raw_rows_reactive))) {
+          hr_rn <- isolate(h_raw_rows_reactive[[m_rn]])
+          if (!is.null(hr_rn$raw_H)) { rh <- relabel_cols(hr_rn$raw_H); if (!is.null(rh)) { hr_rn$raw_H <- rh; h_raw_rows_reactive[[m_rn]] <- hr_rn } }
+        }
+        for (m_rn in isolate(names(v_reactive))) {
+          v_rn <- isolate(v_reactive[[m_rn]])
+          if (!is.null(v_rn$output)) { vo <- relabel_cols(v_rn$output); if (!is.null(vo)) { v_rn$output <- vo; v_reactive[[m_rn]] <- v_rn } }
+        }
+        cs_rn <- isolate(model_snap_cache())
+        for (m_rn in names(cs_rn)) if (identical(as.character(cs_rn[[m_rn]]$p_names), old_pn)) cs_rn[[m_rn]]$p_names <- new_pn
+        model_snap_cache(cs_rn)
+        message("probabilities renamed: results renamed in place, nothing recomputed")
+      }
+    }
+
     last_recomputed_snapshot(current_snap)
 
     n_input_models <- counter_input$n
@@ -18207,7 +20045,7 @@ server <- shinyServer(function(input, output, session) {
         if (identical(kinds_run[loop_numb_models], "items")) next
         model_snap <- list(
           spec    = mytable_input[loop_numb_models, 2],
-          n_p     = counter$n,
+          n_p     = as.integer(counter$n),
           # A renamed probability doesn't change `spec` (the typed
           # constraint text always uses the fixed p1/p2/... handles, not
           # the display name) but DOES change h_base's own column names
@@ -18221,6 +20059,24 @@ server <- shinyServer(function(input, output, session) {
           approx = isolate(equality_tolerances_reactive$value[[as.character(loop_numb_models)]])
         )
 
+        # Only the NAME of a model changed (same constraints, same probabilities): what was computed under the old name belongs to the
+        # new name, nothing is calculated again. The old name must be gone from the rows (a copy or a swap of names is no rename).
+        if (!(!is.null(cache[[name_m]]) && identical(cache[[name_m]], model_snap) && !is.null(isolate(h_reactive[[name_m]])))) {
+          cur_names_rn <- as.character(mytable_input[, 1])
+          old_cands <- names(cache)[vapply(names(cache), function(o) !(o %in% cur_names_rn) && identical(cache[[o]], model_snap) && !is.null(isolate(h_reactive[[o]])), logical(1))]
+          if (length(old_cands) > 0) {
+            o_nm <- old_cands[1]
+            h_reactive[[name_m]] <- isolate(h_reactive[[o_nm]])
+            hr_old <- isolate(h_raw_rows_reactive[[o_nm]]); if (!is.null(hr_old)) h_raw_rows_reactive[[name_m]] <- hr_old
+            if (!is.null(isolate(v_reactive[[o_nm]]))) {
+              v_reactive[[name_m]] <- isolate(v_reactive[[o_nm]])
+              hk_old <- get0(o_nm, envir = v_hkeys, inherits = FALSE); if (!is.null(hk_old)) assign(name_m, hk_old, envir = v_hkeys)
+            }
+            h_reactive[[o_nm]] <- NULL; h_raw_rows_reactive[[o_nm]] <- NULL; v_reactive[[o_nm]] <- NULL
+            cache[[name_m]] <- model_snap; cache[[o_nm]] <- NULL
+            message("model ", name_m, ": renamed from ", o_nm, ", nothing recomputed")
+          }
+        }
         if (!is.null(cache[[name_m]]) &&
             identical(cache[[name_m]], model_snap) &&
             !is.null(isolate(h_reactive[[name_m]]))) {
@@ -18229,6 +20085,11 @@ server <- shinyServer(function(input, output, session) {
           next
         }
         recomputed_models <- c(recomputed_models, name_m)
+        # The H-representation of this model is rebuilt below. A V-representation
+        # kept from an earlier build (other number of probabilities, other
+        # constraints) no longer belongs to it and must not be shown next to
+        # the new H (names of 6 probabilities vs. a 3-dimensional V-table).
+        v_reactive[[name_m]] <- NULL
 
         run_row_here(name_m, h = "run")
 
@@ -18788,7 +20649,7 @@ server <- shinyServer(function(input, output, session) {
           factor_types  <- spec$factor_types
           eps_per_param <- spec$eps_per_param
 
-          factor_tag_full <- items_tag_string(factors, factor_types, pf, eps_per_param)
+          factor_tag_full <- items_tag_string(factors, factor_types, pf, eps_per_param, labs = spec$labs)
           items_name <- paste0(base_m, " [", factor_tag_full, "]")
           items_name_by_pos[spec_pos] <- items_name
 
@@ -18807,7 +20668,7 @@ server <- shinyServer(function(input, output, session) {
                 # for each — see its own comment) independently, so it is
                 # correct whether every factor shares one type or they
                 # are genuinely mixed.
-                m_mat <- build_items_h_mixed(h_base, factors, pf, factor_types, eps_per_param)
+                m_mat <- if (!is.null(spec$labs)) build_labs_h(h_base, spec) else build_items_h_mixed(h_base, factors, pf, factor_types, eps_per_param)
                 saved_cn <- colnames(m_mat)
                 m_mat <- d2q(m_mat); attr(m_mat, "representation") <- "H"
                 if (nrow(m_mat) > 1) {
@@ -19234,7 +21095,7 @@ server <- shinyServer(function(input, output, session) {
           # the colour of the parameter only travels with the term (--pc); whether it shows is a switch in the CSS, so switching the
           # colour on or off changes nothing in the size or the place of anything
           # position of the parameter in the app's list of probabilities (0 = unknown): the buttons that grey a parameter out use it
-          col_par_idx <- match(param_base_name(p_names_lt), global_param_names)
+          col_par_idx <- match_par(param_base_name(p_names_lt), global_param_names)
           col_par_idx[is.na(col_par_idx)] <- 0L
           term_html <- function(co, j, lead = FALSE)
             item_wrap(j, paste0('<span class="fairy-pt', if (!grepl("\\^\\{\\((?:.*,)?[0-9]+\\)\\}$", p_names_lt[j], perl = TRUE)) ' fairy-pt-solo' else '', '" data-par="', col_par_idx[j], '" style="--pc:', col_color[j], ';">\\(', math_of(co, j, lead), '\\)</span>'))
@@ -19314,7 +21175,7 @@ server <- shinyServer(function(input, output, session) {
               # a class so the client-side show/gray/hide toggle (see the
               # tags$script below) can act on it without a server round-trip.
               tr_class <- if (trivial_vec[ri]) ' class="fairy-trivial-row"' else ""
-              paste0('<tr', tr_class, ' style="', bg, '">',
+              paste0('<tr', tr_class, ' data-ri="', ri, '" style="', bg, '">',
                      td_cells,
                      '<td style="padding:3px 6px;text-align:center;">\\(', op_math, '\\)</td>',
                      rhs_cells,
@@ -19350,7 +21211,7 @@ server <- shinyServer(function(input, output, session) {
               if (length(rhs_parts) == 0) rhs_parts <- '\\(0\\)'
               op_math <- if (d$is_eq) "=" else "\\leq"
               tr_class <- if (trivial_vec[ri]) ' class="fairy-trivial-row"' else ""
-              paste0('<tr', tr_class, ' style="', bg, '">',
+              paste0('<tr', tr_class, ' data-ri="', ri, '" style="', bg, '">',
                      '<td style="padding:3px 8px;text-align:right;">', paste(lhs_parts, collapse = " "), '</td>',
                      '<td style="padding:3px 6px;text-align:center;">\\(', op_math, '\\)</td>',
                      '<td style="padding:3px 8px;text-align:left;">', paste(rhs_parts, collapse = " "), '</td>',
@@ -19471,7 +21332,8 @@ server <- shinyServer(function(input, output, session) {
       render_v_tail <- function() {
         ####* Tables V-representation ####
 
-        show_table <- names(v_reactive)
+        # (a model whose V-representation was dropped is still a key of the reactiveValues, with the value NULL)
+        show_table <- Filter(function(nm) !is.null(isolate(v_reactive[[nm]])), names(v_reactive))
 
         all_displayable <- unique(c(names_models_reactive$value, intersection_names, mixture_names, items_names))
         # Same Input-tab row-order fix as all_display_names above (see its
@@ -19510,6 +21372,15 @@ server <- shinyServer(function(input, output, session) {
 
               h_cn_lt <- colnames(isolate(h_reactive[[loop_table]]))
               v_p_names_lt <- if (!is.null(h_cn_lt) && length(h_cn_lt) > 2) h_cn_lt[-(1:2)] else names_p_multi[-(1:2)]
+              # The names must match the number of V-table columns. They can
+              # differ when the H-table of a model is from another build
+              # (e.g. 6 probabilities there, 3 in the V-table): then use the
+              # names of the V-table's own dimension instead of failing.
+              n_v_p <- ncol(v_table) - 1
+              if (length(v_p_names_lt) != n_v_p) {
+                cand <- names_p_multi[-(1:2)]
+                v_p_names_lt <- if (length(cand) >= n_v_p) cand[seq_len(n_v_p)] else paste0("p", seq_len(n_v_p))
+              }
               colnames(v_table) <- c("model_name", v_p_names_lt)
 
               v_table_list[[counter_table]] <- v_table
@@ -19536,7 +21407,10 @@ server <- shinyServer(function(input, output, session) {
                   class = "model-card",
                   if (nzchar(model_nm)) div(class = "model-card-title", model_nm),
                   uiOutput(paste0("v_meta_", i)),
-                  DT::dataTableOutput(id)
+                  if (isTRUE(input$v_rep_both)) div(class = "fairy-v-both",
+                    div(div(class = "fairy-v-both-cap", "Numbers"), DT::dataTableOutput(id)),
+                    div(div(class = "fairy-v-both-cap", "Words"), DT::dataTableOutput(paste0(id, "_w")))
+                  ) else DT::dataTableOutput(id)
                 )
               })
             )
@@ -19593,14 +21467,15 @@ server <- shinyServer(function(input, output, session) {
                   }
                   div(class = "fairy-v-meta", txt)
                 })
-                output[[id]] <- DT::renderDataTable({
+                v_render <- function(force_words = NA) DT::renderDataTable({
                   # Reads input$v_rep_words live, inside the render expression
                   # (not baked in once at Go-time) — same trap as the earlier
                   # "Model insights" checkbox: a value computed once outside a
                   # render*()/reactive() block doesn't retrigger when the
                   # checkbox changes afterward, only when Go runs again.
                   display_t <- pl_t
-                  if (isTRUE(input$v_rep_words)) {
+                  # force_words: NA = follow the checkboxes; with 'numbers and words side by side' the first table shows numbers, the second (TRUE) words
+                  if (isTRUE(if (is.na(force_words)) isTRUE(input$v_rep_words) && !isTRUE(input$v_rep_both) else force_words)) {
                     # Cast 0/1 vertex coordinates as words ("none"/"all"),
                     # same convention as Tables 1-2 in the paper: "a randomly
                     # drawn person cringes with probability one precisely
@@ -19663,6 +21538,8 @@ server <- shinyServer(function(input, output, session) {
                     )
                   ))
                 }, server = FALSE)   # client-side paging: Show N entries must not need a round trip to the R process
+                output[[id]] <- v_render()
+                output[[paste0(id, "_w")]] <- v_render(TRUE)
               })
             }
           }
@@ -19698,8 +21575,11 @@ server <- shinyServer(function(input, output, session) {
     for (p in isolate(pv$procs)) try(p$kill_tree(), silent = TRUE)
     pv$procs <- list()
   }
-  parsim_start_jobs <- function(jobs) {
+  # approximations already calculated (same polytope, same algorithm, same settings): not calculated again after Go, e.g. when a model is added or deleted
+  est_cache <- new.env()
+  parsim_start_jobs <- function(jobs, pre = list()) {
     pv_kill_all()
+    pv$ckeys <- vapply(jobs, function(j) rlang::hash(lapply(j, function(z) if (is.matrix(z)) unname(z) else z)), character(1)); pv$pre <- pre; pv$skipped <- character(0)
     d <- tempfile("pvrun_"); dir.create(d)
     writeLines(c("suppressMessages(library(volesti))", "a <- commandArgs(TRUE)", "x <- readRDS(a[1])",
                  "setClass(\"model_s4\", representation(A = \"matrix\", b = \"numeric\", type = \"character\"))",
@@ -19720,14 +21600,14 @@ server <- shinyServer(function(input, output, session) {
     if (!isTRUE(pv$active)) return()
     invalidateLater(400)
     d <- isolate(pv$dir); keys <- isolate(pv$keys); procs <- isolate(pv$procs); queue <- isolate(pv$queue)
-    res <- isolate(parsim_state$results); if (is.null(res)) res <- list()
+    res <- isolate(parsim_state$results); if (is.null(res)) res <- isolate(pv$pre); if (is.null(res)) res <- list()
     for (k in names(procs)) {
       if (!procs[[k]]$is_alive()) {
         idx <- match(k, keys)
         v <- tryCatch(readRDS(file.path(d, paste0("out", idx, ".rds"))), error = function(e) NA_real_)
         res[[k]] <- if (is.numeric(v) && length(v) == 1) v else NA_real_
         procs[[k]] <- NULL
-        fairy_run_cell(sub("\\|[^|]*$", "", k), c(CB = "Cooling Bodies", CG = "Cooling Gaussian", SoB = "Sequence of Balls")[[sub("^.*\\|", "", k)]], "done")
+        fairy_run_cell(sub("\\|[^|]*$", "", k), c(CB = "Cooling Bodies", CG = "Cooling Gaussian", SoB = "Sequence of Balls")[[sub("^.*\\|", "", k)]], if (k %in% isolate(pv$skipped)) "skip" else "done")
       }
     }
     max_run <- if (isolate(pv$parallel)) length(keys) else 1L
@@ -19747,9 +21627,23 @@ server <- shinyServer(function(input, output, session) {
     parsim_state$results <- res
     if (length(queue) == 0 && length(procs) == 0) {
       pv$active <- FALSE
+      ck <- isolate(pv$ckeys)
+      for (k in names(ck)) { vk <- res[[k]]; if (is.numeric(vk) && length(vk) == 1 && is.finite(vk)) assign(ck[[k]], vk, envir = est_cache) }
       session$sendCustomMessage("fairy_run_cancelable", list(on = FALSE))
       parsim_state$resume <- isolate(parsim_state$resume) + 1   # runs the Go handler again, now with the volumes
     }
+  })
+  # Skip at the name of one model while the approximations run: that model's running and waiting approximations are stopped, the others go on
+  observeEvent(input$pv_skip_model, {
+    m <- as.character(input$pv_skip_model)
+    if (!isTRUE(isolate(pv$active)) || length(m) != 1) return()
+    keys <- isolate(pv$keys); mk <- keys[sub("\\|[^|]*$", "", keys) == m]
+    pv$skipped <- union(isolate(pv$skipped), mk)
+    procs <- isolate(pv$procs)
+    for (k in intersect(mk, names(procs))) try(procs[[k]]$kill_tree(), silent = TRUE)
+    queued <- intersect(mk, isolate(pv$queue))
+    pv$queue <- setdiff(isolate(pv$queue), queued)
+    for (k in queued) fairy_run_cell(m, c(CB = "Cooling Bodies", CG = "Cooling Gaussian", SoB = "Sequence of Balls")[[sub("^.*\\|", "", k)]], "skip")
   })
   observeEvent(input$pv_cancel, {
     if (!isTRUE(isolate(pv$active))) return()
@@ -19782,36 +21676,30 @@ server <- shinyServer(function(input, output, session) {
     if (length(sk) == 0 || identical(input$EX, FALSE)) return(NULL)
     tags$div(class = "fairy-skipnote",
       icon("circle-info"), tags$span(" Skipped earlier: ", tags$b(paste(sk, collapse = ", ")),
-      " (no exact volume, the algorithm is used)."), actionLink("ex_forget", "Retry"))
+      " (no exact volume, the approximation is used)."), actionLink("ex_forget", "Retry"))
   })
   observeEvent(input$ex_forget, {
     exact_skipped(character(0))
     shinyjs::runjs("var g = document.getElementById('go'); if (g) g.click();")   # and calculate them now
   })
   ex_spawn <- function(d, u, i) {
-    saveRDS(isolate(h_reactive[[u[i]]]), file.path(d, paste0("h", i, ".rds")))
+    h0 <- isolate(h_reactive[[u[i]]]); h1 <- strip_free_h(h0)   # free parameters do not change the volume, only the time
+    fz <- fast_exact(h0)   # independent blocks are calculated one by one (and the blocks that only order their parameters were counted already)
+    blocks_job <- !is.null(fz) && !isTRUE(fz$done)
+    saveRDS(if (blocks_job) list(blocks = fz$blocks, factor = fz$factor) else h1, file.path(d, paste0("h", i, ".rds")))
+    vv <- if (!blocks_job && ncol(h1) == ncol(h0)) v_vertices_for(u[i]) else NULL; extra <- character(0)
+    if (!is.null(vv)) { saveRDS(vv, file.path(d, paste0("vin", i, ".rds"))); extra <- file.path(d, paste0("vin", i, ".rds")); message("exact volume of ", u[i], ": vertices of the V-representation reused") }
     tryCatch(processx::process$new(file.path(R.home("bin"), "Rscript"),
-      c(file.path(d, "job.R"), file.path(d, paste0("h", i, ".rds")), file.path(d, paste0("v", i, ".rds"))), cleanup_tree = TRUE),
+      c(file.path(d, "job.R"), file.path(d, paste0("h", i, ".rds")), file.path(d, paste0("v", i, ".rds")), extra), cleanup_tree = TRUE),
       error = function(e) NULL)
   }
   exact_start_jobs <- function(nms) {
     exact_kill_all()
     u <- unique(nms)
     res <- stats::setNames(rep(NA_real_, length(u)), u)
-    hkeys <- stats::setNames(vapply(u, function(nm) rlang::hash(isolate(h_reactive[[nm]])), character(1)), u)
+    hkeys <- stats::setNames(vapply(u, function(nm) h_content_hash(isolate(h_reactive[[nm]])), character(1)), u)
     d <- tempfile("exact_"); dir.create(d)
-    writeLines(c("suppressMessages(library(rcdd))", "a <- commandArgs(TRUE)", "h <- readRDS(a[1])",
-      "res <- tryCatch({",
-      "  if (any(q2d(h)[, 1] > 0)) 0 else {",
-      "    hh <- matrix(as.character(h), ncol = ncol(h)); attr(hh, \"representation\") <- \"H\"",
-      "    vn <- q2d(scdd(hh)$output)",
-      "    if (any(vn[, 2] == 0)) NA_real_ else {",
-      "      pts <- vn[vn[, 2] == 1, -(1:2), drop = FALSE]",
-      "      if (nrow(pts) <= ncol(pts)) 0 else if (qr(sweep(pts, 2, pts[1, ]), tol = 1e-9)$rank < ncol(pts)) 0 else if (ncol(pts) == 1) diff(range(pts)) else as.numeric(geometry::convhulln(pts, options = \"FA\")$vol)",
-      "    }",
-      "  }",
-      "}, error = function(e) NA_real_)",
-      "saveRDS(res, a[2])"), file.path(d, "job.R"))
+    writeLines(exact_job_lines("NA_real_"), file.path(d, "job.R"))
     procs <- list()
     cached_state <- stats::setNames(rep(NA_character_, length(u)), u)
     todo <- integer(0)
@@ -19825,6 +21713,12 @@ server <- shinyServer(function(input, output, session) {
       if (!is.null(ch) && (ch$kind != "timeout" || !isTRUE(isolate(ex_nolimit())))) {
         res[[u[i]]] <- ch$value
         cached_state[[u[i]]] <- ch$kind
+        next
+      }
+      fz <- fast_exact(h)
+      if (!is.null(fz) && isTRUE(fz$done)) {   # counted: no vertices, no job
+        res[[u[i]]] <- fz$value; cached_state[[u[i]]] <- "counted"
+        assign(hkeys[[i]], list(kind = "ok", value = fz$value), envir = exact_cache)
         next
       }
       todo <- c(todo, i)
@@ -19841,7 +21735,7 @@ server <- shinyServer(function(input, output, session) {
     ex$active <- TRUE
     session$sendCustomMessage("fairy_run_cancelable", list(on = TRUE, input = "ex_skip", label = "Skip all"))
     for (i in seq_along(u)) fairy_run_cell(u[i], "Exact volume", if (as.character(i) %in% names(procs)) "run" else if (as.character(i) %in% queue) "wait" else
-      switch(if (is.na(cached_state[[u[i]]])) "none" else cached_state[[u[i]]], ok = "cached", timeout = "stop", skipped = "skip", "na"))
+      switch(if (is.na(cached_state[[u[i]]])) "none" else cached_state[[u[i]]], ok = "cached", counted = "done", timeout = "stop", skipped = "skip", "na"))
     session$sendCustomMessage("fairy_run_limit", list(seconds = if (isTRUE(isolate(ex_nolimit()))) 0 else EXACT_VOLUME_LIMIT, nolimit = isTRUE(isolate(ex_nolimit()))))
   }
   observe({
@@ -19962,12 +21856,20 @@ server <- shinyServer(function(input, output, session) {
       pv$prev_snap <- isolate(last_parsimony_snapshot())
     }
     plan_mode <- is.null(isolate(parsim_state$results))
-    vol_jobs <- list()
+    vol_jobs <- list(); pre_cached <- list()
     vol_results <- isolate(parsim_state$results)
     vol_call <- function(key, model_s4, settings) {
       if (skip_estimate(sub("\\|[^|]*$", "", key))) return(NA_real_)
       if (plan_mode) {
-        vol_jobs[[key]] <<- list(A = model_s4@A, b = model_s4@b, settings = settings)
+        job <- list(A = model_s4@A, b = model_s4@b, settings = settings)
+        hit <- get0(rlang::hash(lapply(job, function(z) if (is.matrix(z)) unname(z) else z)), envir = est_cache, inherits = FALSE)
+        if (!is.null(hit)) {   # calculated before: taken from the memory, and the window says so
+          pre_cached[[key]] <<- hit
+          algo_lab <- c(CB = "Cooling Bodies", CG = "Cooling Gaussian", SoB = "Sequence of Balls")[[sub("^.*\\|", "", key)]]
+          if (!is.null(algo_lab)) fairy_run_cell(sub("\\|[^|]*$", "", key), algo_lab, "cached")
+          return(hit)
+        }
+        vol_jobs[[key]] <<- job
         return(NA_real_)
       }
       r <- vol_results[[key]]
@@ -20037,8 +21939,9 @@ server <- shinyServer(function(input, output, session) {
 
 
           if (not_full_dim == 0) {
-            left_pars <- q2d((act_pars[, 3:ncol(act_pars), drop = FALSE]))
-            right_pars <- q2d((act_pars[, 2]))
+            act_vol <- strip_free_h(act_pars)   # without free parameters: same volume, smaller space (faster, more precise)
+            left_pars <- q2d((act_vol[, 3:ncol(act_vol), drop = FALSE]))
+            right_pars <- q2d((act_vol[, 2]))
 
             model_s4 <- new("model_s4",
               A = -left_pars,
@@ -20213,7 +22116,9 @@ server <- shinyServer(function(input, output, session) {
 
 
             n_dims <- ncol(act_pars) - 2
-            act_dim <- c(act_dim, paste0("Full-dimensional (", n_dims, "D)"))
+            # parameters without any constraint (only 0 <= p <= 1) are not counted: a "9D projection" inside 25 probabilities is 9D, shown as "9D of 25"
+            n_eff <- tryCatch(ncol(strip_free_h(act_pars)) - 2, error = function(e) n_dims)
+            act_dim <- c(act_dim, if (n_eff < n_dims) paste0("Full-dimensional (", n_eff, " constrained of ", n_dims, ")") else paste0("Full-dimensional (", n_dims, "D)"))
           } else {
             if (sel_algo[["CB"]]) {
               act_vol_CB <- 0
@@ -20258,10 +22163,10 @@ server <- shinyServer(function(input, output, session) {
         # plan mode: the volumes are computed in separate processes; this handler runs again when they are done
         if (plan_mode) {
           if (length(vol_jobs) > 0) {
-            parsim_start_jobs(vol_jobs)
+            parsim_start_jobs(vol_jobs, pre_cached)
             return(invisible())
           }
-          vol_results <- list(); plan_mode <- FALSE   # nothing to compute (e.g. only lower-dimensional models)
+          vol_results <- pre_cached; plan_mode <- FALSE   # nothing to compute (everything was calculated before, or only lower-dimensional models)
         }
 
 
@@ -20411,10 +22316,10 @@ server <- shinyServer(function(input, output, session) {
         if (is.na(fr)) txt else paste0(fr, " (", txt, ")")
       }
       is_ex_long <- long_df$Algorithm == "Exact"
-      dim_short <- function(x) sub("^Not full-dimensional \\(in (\\d+)D space\\)$", "Not full-dim. (in \\1D)", sub("^Full-dimensional \\((\\d+D)\\)$", "\\1", x))
+      dim_short <- function(x) sub("^Not full-dimensional \\(in (\\d+)D space\\)$", "Not full-dim. (in \\1D)", sub("^Full-dimensional \\((\\d+ constrained of \\d+)\\)$", "\\1", sub("^Full-dimensional \\((\\d+D)\\)$", "\\1", x)))
       simple_tbl <- data.frame(
         Model          = long_df$Model,
-        Algorithm      = long_df$Algorithm,
+        Method         = long_df$Algorithm,
         Dimensionality = dim_short(long_df$Dimensionality),
         Volume         = vapply(seq_len(nrow(long_df)), function(i) {
           v <- long_df$Volume[i]
@@ -20477,9 +22382,10 @@ server <- shinyServer(function(input, output, session) {
             lengthMenu = c(6, 12, 18, 24, 48, 96),
             dom = if (nrow(simple_tbl) > 6) "ltp" else "t",
             # a short explanation when the mouse is over a column header
-            headerCallback = DT::JS(paste0("function(thead) { var t = { 'Dimensionality': 'Number of dimensions of the model (3D: three free probabilities). Not full-dim.: the model is flat in some direction because of an equality, so its volume is 0.', 'Algorithm': 'Exact: calculated from the corner points of the model, not sampled, does not change between runs. The other rows: estimated by random sampling with that algorithm; they change from run to run, by an amount that depends on the model. By default only shown for models without an exact volume.', 'Volume': 'The share of the parameter space that fits the model. n/a: the exact calculation was stopped (time limit of ", EXACT_VOLUME_LIMIT_TXT, " or skipped); then the algorithm estimates the volume.', 'Max BF': 'Largest Bayes factor the model can reach against the unconstrained model: 1 / volume of that row.'}; $(thead).find('th').each(function() { var k = $(this).text().trim(); if (t[k]) this.title = t[k]; }); }")),
+            headerCallback = DT::JS(paste0("function(thead) { var t = { 'Dimensionality': 'Number of dimensions of the model (3D: three free probabilities; 9 constrained of 25: nine probabilities appear in constraints, the other 16 are free, and the body is still 25-dimensional). Not full-dim.: the model is flat in some direction because of an equality, so its volume is 0.', 'Method': 'Exact: calculated from the corner points of the model, not sampled, does not change between runs. The other rows: estimated by random sampling with that approximation algorithm; they change from run to run, by an amount that depends on the model. By default only shown for models without an exact volume.', 'Volume': 'The share of the parameter space that fits the model. n/a: the exact calculation was stopped (time limit of ", EXACT_VOLUME_LIMIT_TXT, " or skipped); then the approximation estimates the volume.', 'Max BF': 'Largest Bayes factor the model can reach against the unconstrained model: 1 / volume of that row.'}; $(thead).find('th').each(function() { var k = $(this).text().trim(); if (t[k]) this.title = t[k]; }); }")),
             columnDefs = list(
-              list(className = "dt-left", targets = 0),
+              # a labs model lists every gap in its name: break after the opening bracket and after each ";"
+              list(className = "dt-left", targets = 0, render = DT::JS("function(d, t) { if (t === 'display' && typeof d === 'string' && d.indexOf(' labs \\u00b7 ') > 0) { return d.replace(' (', '<br>(').replace(/; /g, ';<br>'); } return d; }")),
               list(visible = FALSE, targets = ncol(simple_tbl) - 1)
             )
           ),
@@ -20524,7 +22430,9 @@ server <- shinyServer(function(input, output, session) {
         # rather than plotly's default (alphabetical/appearance) order.
         # long model names are wrapped, otherwise they squeeze the plot into a narrow strip
         wrap_lab <- function(x) vapply(x, function(z) paste(strwrap(z, 26), collapse = "<br>"), character(1), USE.NAMES = FALSE)
-        bar_df$Model <- factor(wrap_lab(bar_df$Model), levels = rev(unique(wrap_lab(bar_df$Model))))
+        # a long name (a labs model lists every gap) would take four lines and run into its neighbours: cut it, the full name is in the table
+        short_lab <- function(x) { sh <- ifelse(nchar(x) > 52, paste0(substr(x, 1, 51), "\u2026"), x); dup <- sh %in% sh[duplicated(sh)]; sh[dup] <- x[dup]; sh }
+        bar_df$Model <- factor(wrap_lab(short_lab(bar_df$Model)), levels = rev(unique(wrap_lab(short_lab(bar_df$Model)))))
         algo_colors <- c("Cooling Bodies" = "#7a4fc4", "Cooling Gaussian" = "#f0ad4e", "Sequence of Balls" = "#5cb85c", "Exact" = "#8b93a7")
         fsize <- if (large) 15 else 11
         # very small volumes are invisible on a 0-1 axis: then the axis is logarithmic (models with volume 0 have no bar)
@@ -20607,11 +22515,11 @@ server <- shinyServer(function(input, output, session) {
       div(style = "margin-bottom:10px;",
         h5("Parsimony results", style = "margin:0 0 6px 0;"),
         HTML(paste0("<details style='font-size:13px; color:#555; line-height:1.55;'><summary style='cursor:pointer; color:var(--fairy-primary);'>What do the columns mean?</summary>
-          <div><b>Volume</b> &ndash; the share of the parameter space that fits the model. Each model has one row per method (column Algorithm).</div>
-          <div><b>Exact</b> &ndash; calculated, not sampled, from the corner points of the model's region. The result does not change between runs; numerical rounding only affects digits far beyond those shown (e.g. the 10th significant digit, even for extremely small volumes). <b>By default, no algorithm is run for a model when an exact volume can be calculated</b> (switch Algorithms on to run them anyway). n/a: the calculation was stopped (time limit of ", EXACT_VOLUME_LIMIT_TXT, " or skipped); then the algorithm estimates the volume.</div>
-          <div><b>Cooling Bodies, Cooling Gaussian, Sequence of Balls</b> &ndash; the same share, estimated by random sampling. It differs from run to run, and how much depends on the model (typically more with many dimensions or thin shapes). For more precise values lower the error in the algorithm settings (slower).</div>
+          <div><b>Volume</b> &ndash; the share of the parameter space that fits the model. Each model has one row per method (column Method).</div>
+          <div><b>Exact</b> &ndash; calculated, not sampled, from the corner points of the model's region. Where a model (or an independent part of it) only orders its probabilities, the orderings that fit are counted instead, which needs no corner points and is fast even for many probabilities. The result does not change between runs; numerical rounding only affects digits far beyond those shown (e.g. the 10th significant digit, even for extremely small volumes). <b>By default, no approximation is run for a model when an exact volume can be calculated</b> (switch Approximation on to run it anyway). n/a: the calculation was stopped (time limit of ", EXACT_VOLUME_LIMIT_TXT, " or skipped); then the approximation estimates the volume.</div>
+          <div><b>Cooling Bodies, Cooling Gaussian, Sequence of Balls</b> &ndash; the same share, estimated by random sampling. It differs from run to run, and how much depends on the model (typically more with many dimensions or thin shapes). For more precise values lower the error in the approximation settings (slower).</div>
           <div><b>Max BF</b> &ndash; the largest Bayes factor the model can reach against the unconstrained model: 1 / the volume of that row. Smaller volume = more restrictive model = larger Max BF.</div>
-          <div><b>Software</b> &ndash; these volumes are not calculated by this app itself but by R packages. <i>Exact</i>: <a href='https://cran.r-project.org/package=rcdd' target='_blank' rel='noopener'>rcdd</a> finds the corner points (it uses the library cddlib), <a href='https://cran.r-project.org/package=geometry' target='_blank' rel='noopener'>geometry</a> (Qhull) calculates the volume of the shape they span. <i>Algorithms</i>: <a href='https://cran.r-project.org/package=volesti' target='_blank' rel='noopener'>volesti</a>. How to cite them: in R, <code>citation(\"rcdd\")</code>, <code>citation(\"geometry\")</code>, <code>citation(\"volesti\")</code>.</div>
+          <div><b>Software</b> &ndash; these volumes are not calculated by this app itself but by R packages. <i>Exact</i>: <a href='https://cran.r-project.org/package=rcdd' target='_blank' rel='noopener'>rcdd</a> finds the corner points (it uses the library cddlib), <a href='https://cran.r-project.org/package=geometry' target='_blank' rel='noopener'>geometry</a> (Qhull) calculates the volume of the shape they span. <i>Approximation algorithms</i>: <a href='https://cran.r-project.org/package=volesti' target='_blank' rel='noopener'>volesti</a>. How to cite them: in R, <code>citation(\"rcdd\")</code>, <code>citation(\"geometry\")</code>, <code>citation(\"volesti\")</code>.</div>
         </details>"))
       )
     })
@@ -20924,12 +22832,15 @@ server <- shinyServer(function(input, output, session) {
       '# results.html (the main results as a web page).',
       '# Package: https://www.dwheck.de/software/multinomineq/',
       '#',
-      '# Equalities: multinomineq needs a model with positive volume.',
-      '# Exact equalities between two probabilities (p1 = p2) are',
-      '# handled: the files have fewer columns, and map_<model>.csv',
-      '# says which probabilities are equal. Other exact equalities',
-      '# (p1 = 0.3, p1 = p2 + p3) give volume zero: set them to',
-      '# "Approximate" in the app before you download.',
+      '# Equalities: equalities between two probabilities (p1 = p2)',
+      '# are handled exactly: the files have fewer columns, and',
+      '# map_<model>.csv says which probabilities are equal.',
+      '# Other exact equalities (p1 = 0.3, p1 + p2 = p3 + p4) are in',
+      '# C_<model>.csv and d_<model>.csv (C p = d). Fixed values are',
+      '# used exactly, other equalities are approached step by step',
+      '# with bf_equality of multinomineq (an estimate, see se). Only',
+      '# the Bayes factor against the unconstrained model is given for',
+      '# such a model, and no posterior.',
       '#',
       '# Your data: open the data file(s) next to this script and',
       '# replace the example numbers by your own (or enter them in the',
@@ -20989,7 +22900,7 @@ server <- shinyServer(function(input, output, session) {
       '  }',
       '}',
       '# one row: all Bayes factors of bf_binom with error and interval',
-      'bf_row <- function(model, rep, bf, note = "") {',
+      'bf_row <- function(model, rep, bf, note = "", ppp = NA_real_) {',
       '  out <- data.frame(model = model, representation = rep)',
       '  for (r in c("bf_0u", "bf_u0", "bf_00\'")) {',
       '    nm <- sub("\'", "", r)',
@@ -21009,6 +22920,7 @@ server <- shinyServer(function(input, output, session) {
       '                  "complement (everything the model forbids) for a",',
       '                  "model with equalities. The Bayes factor against",',
       '                  "the unconstrained model is not affected.")',
+      '  out$ppp <- ppp',
       '  out$note <- note',
       '  out',
       '}',
@@ -21101,6 +23013,128 @@ server <- shinyServer(function(input, output, session) {
       '  flush.console()',
       '}',
       '',
+      '#### Analysis of a model with exact equalities ####',
+      '# Fixed probabilities (p1 = 0, p2 = 1/2) are used exactly: they enter the Bayes factor with their binomial likelihood.',
+      '# Other equalities (sums such as p1 + p2 = p3 + p4, or p_i = p_j together with them) are handled by bf_equality of',
+      '# multinomineq, which approaches them step by step with a smaller and smaller tolerance. Only the Bayes factor against the',
+      '# unconstrained model is given; no posterior is drawn for such a model.',
+      'analyse_eq <- function(model_name, A, b, choices, n, file_C) {',
+      '  C_raw <- read.csv(file_C, check.names = FALSE, stringsAsFactors = FALSE)',
+      '  C <- read_q(C_raw)',
+      '  d <- unlist(read.csv(paste0("d_", model_name, ".csv"), header = FALSE, stringsAsFactors = FALSE))',
+      '  if (!is.numeric(d)) d <- q2d(d)',
+      '  d <- as.numeric(d)',
+      '  k_all <- length(choices)',
+      '  zero_bf <- function(note) {',
+      '    out <- empty_bf',
+      '    out["bf_0u", ] <- c(0, 0, 0, 0)',
+      '    out["bf_u0", ] <- c(Inf, NA, NA, NA)',
+      '    list(bf = bf_row(model_name, "H", out, note), posterior = NULL, diag = NULL)',
+      '  }',
+      '  # fixed values: equalities that leave one free probability only (repeated, since a fixed value can fix the next one)',
+      '  fixed <- rep(NA_real_, k_all)',
+      '  repeat {',
+      '    changed <- FALSE',
+      '    for (r in seq_len(nrow(C))) {',
+      '      nz <- which(abs(C[r, ]) > 1e-12)',
+      '      free_nz <- nz[is.na(fixed[nz])]',
+      '      rest <- d[r] - sum(C[r, nz[!is.na(fixed[nz])]] * fixed[nz[!is.na(fixed[nz])]])',
+      '      if (length(free_nz) == 0) {',
+      '        if (abs(rest) > 1e-9) return(zero_bf("The equalities contradict each other: the model is empty."))',
+      '      } else if (length(free_nz) == 1) {',
+      '        fixed[free_nz] <- rest / C[r, free_nz]',
+      '        changed <- TRUE',
+      '      }',
+      '    }',
+      '    if (!changed) break',
+      '  }',
+      '  Fi <- which(!is.na(fixed)); G <- which(is.na(fixed))',
+      '  if (any(fixed[Fi] < -1e-9 | fixed[Fi] > 1 + 1e-9))',
+      '    return(zero_bf("A fixed probability lies outside 0 to 1: the model is empty."))',
+      '  fixed[Fi] <- pmin(1, pmax(0, fixed[Fi]))',
+      '  # inequalities for the free probabilities',
+      '  b2 <- if (length(Fi) > 0) b - as.vector(A[, Fi, drop = FALSE] %*% fixed[Fi]) else b',
+      '  A2 <- A[, G, drop = FALSE]',
+      '  empty_rows <- if (length(G) > 0) rowSums(abs(A2)) < 1e-12 else rep(TRUE, nrow(A))',
+      '  if (any(b2[empty_rows] < -1e-9))',
+      '    return(zero_bf("The fixed values violate an inequality of the model: it is empty."))',
+      '  A2 <- A2[!empty_rows, , drop = FALSE]; b2 <- b2[!empty_rows]',
+      '  # the fixed probabilities: binomial likelihood against the unconstrained model (Beta prior)',
+      '  log_bf_fixed <- 0',
+      '  if (length(Fi) > 0) {',
+      '    ll <- dbinom(choices[Fi], n[Fi], fixed[Fi], log = TRUE)',
+      '    lm <- lchoose(n[Fi], choices[Fi]) + lbeta(choices[Fi] + prior[1], n[Fi] - choices[Fi] + prior[2]) - lbeta(prior[1], prior[2])',
+      '    log_bf_fixed <- sum(ll - lm)',
+      '  }',
+      '  bf_fixed <- exp(log_bf_fixed)',
+      '  note <- if (length(Fi) > 0) "Fixed probabilities are used exactly." else ""',
+      '  res <- c(bf = 1, se = 0, ci5 = 1, ci95 = 1)',
+      '  ppp_val <- NA_real_',
+      '  if (length(G) > 0) {',
+      '    # equalities that are left for the free probabilities',
+      '    rem <- vapply(seq_len(nrow(C)), function(r) any(abs(C[r, G]) > 1e-12), logical(1))',
+      '    kG <- choices[G]; nG <- n[G]',
+      '    if (!any(rem)) {',
+      '      status("estimating the Bayes factor")',
+      '      if (nrow(A2) == 0) {',
+      '        res <- c(bf = 1, se = 0, ci5 = 1, ci95 = 1)',
+      '      } else {',
+      '        bf <- bf_binom(k = kG, n = nG, A = A2, b = b2, prior = prior, M = M_bf,',
+      '                       burnin = burnin_bf, progress = FALSE)',
+      '        res <- unlist(bf["bf_0u", c("bf", "se", "ci.5%", "ci.95%")])',
+      '      }',
+      '    } else {',
+      '      status("estimating the Bayes factor (equalities, step by step)")',
+      '      C2 <- C[rem, G, drop = FALSE]',
+      '      d2 <- d[rem] - if (length(Fi) > 0) as.vector(C[rem, Fi, drop = FALSE] %*% fixed[Fi]) else 0',
+      '      kk <- as.vector(rbind(kG, nG - kG))',
+      '      M1 <- if (final) 100000 else 20000',
+      '      M2 <- if (final) 20000 else 5000',
+      '      if (nrow(A2) == 0) { A2 <- rbind(diag(-1, length(G)), diag(1, length(G))); b2 <- c(rep(0, length(G)), rep(1, length(G))) }',
+      '      bf <- NULL; steps_used <- 8',
+      '      # finer and finer tolerances (0.5^1 ... 0.5^8); if the sampler breaks down numerically (typically when the data are',
+      '      # far from a thin model) the sequence is shortened',
+      '      for (nsteps in c(8, 6, 5, 4, 3)) {',
+      '        for (attempt in 1:4) {',
+      '          set.seed(seed + 97 * attempt + nsteps)',
+      '          # bf_equality starts the sampler at a fixed point that lies close to the boundary of the thinnest slab; this often',
+      '          # breaks the sampler. Same computation, but with a random interior start.',
+      '          bf <- tryCatch({',
+      '            Ab <- bf_equality(kk, rep(2, length(G)), A2, b2, C2, d2, prior = rep(prior, length(G)), delta = 0.5^(1:nsteps), return_Ab = TRUE)',
+      '            st <- find_inside(Ab$A, Ab$b, random = TRUE)',
+      '            r <- bf_multinom(kk, rep(2, length(G)), Ab$A, Ab$b, prior = rep(prior, length(G)), M = c(M1, M2), steps = Ab$steps, start = st)',
+      '            r["bf_00\'", ] <- NA',
+      '            # Bayesian p-value: posterior of the thinnest slab (tolerance 0.5^nsteps around the equalities)',
+      '            ppp_val <- tryCatch({',
+      '              sm <- as.matrix(sampling_multinom(kk, rep(2, length(G)), Ab$A, Ab$b, prior = rep(prior, length(G)),',
+      '                                                M = if (final) 200000 else 50000, start = st, burnin = 2000))',
+      '              P <- matrix(rep(ifelse(is.na(fixed), 0, fixed), each = nrow(sm)), nrow(sm), k_all)',
+      '              P[, G] <- sm[, seq_along(G), drop = FALSE]',
+      '              as.numeric(ppp_binom(P, choices, n, by = rep(1, k_all))[1, "ppp"])',
+      '            }, error = function(e) NA_real_)',
+      '            r',
+      '          }, error = function(e) NULL)',
+      '          if (!is.null(bf) && is.finite(bf["bf_0u", "bf"])) break',
+      '        }',
+      '        if (!is.null(bf) && is.finite(bf["bf_0u", "bf"])) { steps_used <- nsteps; break }',
+      '      }',
+      '      if (is.null(bf)) {',
+      '        out <- empty_bf',
+      '        return(list(bf = bf_row(model_name, "H", out, "No result: the step-by-step estimate failed. Try final <- TRUE."), posterior = NULL, diag = NULL))',
+      '      }',
+      '      res <- unlist(bf["bf_0u", c("bf", "se", "ci.5%", "ci.95%")])',
+      '      note <- paste(note, "The equalities between the other probabilities are approached step by step (bf_equality of multinomineq): an estimate, see se.")',
+      '      if (steps_used < 8) note <- paste(note, "Only a coarse approximation was possible (tolerance down to", 0.5^steps_used, "): the finer steps failed numerically, which typically means that the data are far from the model.")',
+      '    }',
+      '  }',
+      '  out <- empty_bf',
+      '  out["bf_0u", ] <- c(bf_fixed * res[1], bf_fixed * res[2], bf_fixed * res[3], bf_fixed * res[4])',
+      '  bfv <- out["bf_0u", 1]',
+      '  out["bf_u0", ] <- c(if (bfv > 0) 1 / bfv else Inf, NA, if (out["bf_0u", 4] > 0) 1 / out["bf_0u", 4] else NA, if (out["bf_0u", 3] > 0) 1 / out["bf_0u", 3] else Inf)',
+      '  note <- trimws(paste(note, if (is.finite(ppp_val)) "The Bayesian p-value comes from the posterior of the thinnest slab around the equalities (an approximation)." else "No posterior is drawn for a model with exact equalities."))',
+      '  list(bf = bf_row(model_name, "H", out, note, ppp_val), posterior = NULL, diag = NULL)',
+      '}',
+      '',
       '#### Analysis of one model ####',
       'analyse <- function(model_name) {',
       '  file_A <- paste0("A_", model_name, ".csv")',
@@ -21161,18 +23195,29 @@ server <- shinyServer(function(input, output, session) {
       '         " probabilities of this model.")',
       '  if (any(choices > n))',
       '    stop("In ", data_file, ": frequency cannot be larger than n.")',
+      '  file_C <- paste0("C_", model_name, ".csv")',
+      '  if (file.exists(file_C))',
+      '    return(analyse_eq(model_name, A, b, choices, n, file_C))',
       '',
       '  # posterior: equal probabilities share one parameter, so add up',
       '  # their counts (sampling_binom with map needs a start value)',
       '  k_use <- as.vector(tapply(choices, map, sum))',
       '  n_use <- as.vector(tapply(n, map, sum))',
       '  rows <- list(); post <- list(); dg <- list(); note <- ""',
+      '  ppp_val <- NA_real_',
       '  one <- function(rep, ...) {',
       '    status(paste0("drawing the posterior (", rep, ")"))',
       '    p <- tryCatch(sampling_binom(k = k_use, n = n_use, ...,',
       '      prior = prior, M = M_post, burnin = burnin_post,',
       '      progress = FALSE),',
       '      error = function(e) NULL)',
+      '    # the default start can lie on the boundary of the model (e.g. data that touch an equality of two',
+      '    # probabilities): try again from a random point inside',
+      '    if (is.null(p) && rep == "H") {',
+      '      st <- tryCatch(find_inside(A, b, random = TRUE), error = function(e) NULL)',
+      '      if (!is.null(st)) p <- tryCatch(sampling_binom(k = k_use, n = n_use, ..., start = st,',
+      '        prior = prior, M = M_post, burnin = burnin_post, progress = FALSE), error = function(e) NULL)',
+      '    }',
       '    if (is.null(p)) {',
       '      note <<- paste("No posterior could be drawn: the sampler",',
       '        "could not start (the data are far from the model, or",',
@@ -21181,6 +23226,10 @@ server <- shinyServer(function(input, output, session) {
       '      labs <- colnames(if (rep == "V") V else A)',
       '      post[[rep]] <<- post_rows(model_name, rep, p, labs)',
       '      dg[[rep]] <<- diag_rows(model_name, rep, p, labs)',
+      '      # Bayesian p-value (posterior predictive check of the fit) from the same posterior sample; equal probabilities (map)',
+      '      # repeat their parameter, so that every probability of the data is checked',
+      '      ppp_val <<- tryCatch(as.numeric(ppp_binom(p[, map, drop = FALSE], choices, n, by = rep(1, length(choices)))[1, "ppp"]),',
+      '                           error = function(e) NA_real_)',
       '      if (plots) plot(p)',
       '    }',
       '    status(paste0("estimating the Bayes factors (", rep, ")"))',
@@ -21210,7 +23259,7 @@ server <- shinyServer(function(input, output, session) {
       '      }',
       '    }',
       '    rows[[rep]] <<- bf_row(model_name, rep, bf,',
-      '      if (is.finite(bf["bf_0u", "bf"])) note else no_result)',
+      '      if (is.finite(bf["bf_0u", "bf"])) note else no_result, ppp_val)',
       '  }',
       '  # if (!is.null(V)) one("V", V = V)   # analysis from the vertices, see above',
       '  if (!is.null(A)) one("H", A = A, b = b)',
@@ -21311,15 +23360,21 @@ server <- shinyServer(function(input, output, session) {
       '# labels like p_{1}^{(2)} as html: stacked index and exponent',
       'lab_html <- function(x) {',
       '  x <- esc(x)',
+      '  x <- gsub("\\\\looparrowright", "&#8620;", x, fixed = TRUE)',
+      '  x <- gsub("\\\\heartsuit", "&#9825;", x, fixed = TRUE)',
       '  x <- gsub("_[{]([^}]*)[}][\\\\^][{]([^}]*)[}]",',
       '            "<span class=ss><sup>\\\\2</sup><sub>\\\\1</sub></span>", x)',
       '  x <- gsub("_[{]([^}]*)[}]", "<sub>\\\\1</sub>", x)',
       '  gsub("[\\\\^][{]([^}]*)[}]", "<sup>\\\\1</sup>", x)',
       '}',
+      '# Bayesian p-value: small values (below 0.05) mean the model does not reproduce the data',
+      'ppp_txt <- function(x) {',
+      '  ifelse(is.finite(x), ifelse(x < 0.001, "< 0.001", formatC(x, digits = 3, format = "f")), "-")',
+      '}',
       '# an estimate of exactly 0 means: no sample fell inside the model',
       'with_se <- function(bf, se) {',
       '  ifelse(is.finite(bf),',
-      '         ifelse(bf == 0, paste0("< ", num(se, 2)),',
+      '         ifelse(bf == 0, ifelse(se == 0, "0", paste0("< ", num(se, 2))),',
       '                paste0(num(bf), " (se ", num(se, 2), ")")), "-")',
       '}',
       '# colour of a Bayes factor: green for the model, red against it;',
@@ -21342,10 +23397,11 @@ server <- shinyServer(function(input, output, session) {
       '    with_se(results$bf_0u, results$bf_0u_se),',
       '  "Bayes factor, model vs. complement" =',
       '    with_se(results$bf_00, results$bf_00_se),',
+      '  "Bayesian p-value" = ppp_txt(results$ppp),',
       '  Note = ifelse(nzchar(results$note), "see below", ""),',
       '  check.names = FALSE)',
       'key_cls <- data.frame(',
-      '  "", "", bf_class(results$bf_0u), bf_class(results$bf_00),',
+      '  "", "", bf_class(results$bf_0u), bf_class(results$bf_00), "",',
       '  ifelse(nzchar(results$note), "warn", ""))',
       'if (!is.null(posterior)) {',
       '  lo <- posterior$ci2.5; hi <- posterior$ci97.5',
@@ -21410,8 +23466,8 @@ server <- shinyServer(function(input, output, session) {
       '           "<h3>Bayes factors</h3>",',
       '           "<p class=small>Note: empty when all went well, otherwise",',
       '           "the reason why a value is missing or unreliable.</p>",',
-      '           html_table(drop_rep_cols(key[r, -c(1, 5), drop = FALSE], 1),',
-      '                      drop_rep_cols(key_cls[r, -c(1, 5), drop = FALSE], 1)))',
+      '           html_table(drop_rep_cols(key[r, -c(1, 6), drop = FALSE], 1),',
+      '                      drop_rep_cols(key_cls[r, -c(1, 6), drop = FALSE], 1)))',
       '  ps <- if (is.null(posterior)) logical(0) else posterior$model == m',
       '  if (any(ps)) {',
       '    out <- c(out, "<h3>Probabilities (posterior)</h3>",',
@@ -21593,11 +23649,17 @@ server <- shinyServer(function(input, output, session) {
       '  "it forbids (for p1 &gt; p2 &gt; p3: all other orderings of",',
       '  "the probabilities). This comparison is not available for",',
       '  "models with an equality, so the cell stays empty.",',
+      '  "<b>Bayesian p-value</b>: a check of how well the model fits",',
+      '  "the data (posterior predictive p-value, ppp_binom of multinomineq):",',
+      '  "how often data simulated from the fitted model fit it worse than your",',
+      '  "data. Small values (below 0.05) mean that the model does not",',
+      '  "reproduce your data. Empty for models with exact equalities",',
+      '  "that are handled step by step (no posterior is drawn).",',
       '  "<b>Note</b>: empty if all went well, otherwise why a value",',
       '  "is missing or unreliable.</p>",',
       '  "</details>",',
       '  legend, if (any(nzchar(results$note))) html_table(drop_rep_cols(key, 2), drop_rep_cols(key_cls, 2))',
-      '          else html_table(drop_rep_cols(key[, -5, drop = FALSE], 2), drop_rep_cols(key_cls[, -5, drop = FALSE], 2)),',
+      '          else html_table(drop_rep_cols(key[, -6, drop = FALSE], 2), drop_rep_cols(key_cls[, -6, drop = FALSE], 2)),',
       '  if (any(nzchar(results$note))) c("<h3>Models with a note</h3>",',
       '    paste0("<p class=problem><b>",',
       '           esc(results$model[nzchar(results$note)]), "</b>: ",',
@@ -22030,6 +24092,7 @@ server <- shinyServer(function(input, output, session) {
     list(name = lst, col = col[lst])
   }
   mn_lab_html <- function(x) {
+    for (k in names(LATEX_SYMBOLS)) x <- gsub(paste0("\\\\", k, "(?![A-Za-z])"), LATEX_SYMBOLS[[k]], x, perl = TRUE)   # \looparrowright etc. as characters
     x <- htmltools::htmlEscape(x)
     st <- "display:block; font-size:.7em; line-height:1.15;"
     x <- gsub("_[{]([^}]*)[}][\\^][{]([^}]*)[}]",
@@ -22854,6 +24917,8 @@ server <- shinyServer(function(input, output, session) {
         # ordinary inequality rows -- no other change needed here,
         # since from this point on every row is already treated as a
         # plain "A.p <= b" row regardless of where it came from.
+        A_orig_mn <- A
+        eq_C_mn <- NULL; eq_d_mn <- NULL
         lab_full <- colnames(A)[-(1:2)]
         k_full <- length(lab_full)
         # equalities p_i = p_j: one free parameter for the equal probabilities (map file), other equalities stay as below
@@ -22869,7 +24934,25 @@ server <- shinyServer(function(input, output, session) {
           map_mn <- red$map
         }
         vol_why <- tryCatch(mn_volume_zero(A), error = function(e) NULL)
-        vol_info[[export_files[loop_qtest_h]]] <- if (is.null(vol_why)) "" else vol_why
+        # a model with other exact equalities (sums, fixed values) is analysed by the script itself: the equalities go to their own
+        # files C_ / d_ (all of them, the merged p_i = p_j ones too), the inequalities and the bounds 0 <= p <= 1 to A_ / b_
+        eq_path <- FALSE
+        if (!is.null(vol_why) && grepl("exact equality", vol_why, fixed = TRUE)) {
+          eq_path <- tryCatch({
+            h_o <- A_orig_mn
+            num_o <- q2d(h_o); is_eq_o <- num_o[, 1] == 1
+            Cm <- qneg_m(h_o[is_eq_o, 3:ncol(h_o), drop = FALSE]); dv <- h_o[is_eq_o, 2]
+            colnames(Cm) <- lab_full
+            ineq_o <- h_o[!is_eq_o, , drop = FALSE]
+            bnd_o <- hr_bound_rows(length(lab_full), colnames(h_o))
+            A <- rbind(matrix(as.character(ineq_o), ncol = ncol(h_o)), bnd_o)
+            colnames(A) <- colnames(h_o)
+            eq_C_mn <- Cm; eq_d_mn <- dv
+            map_mn <- NULL
+            TRUE
+          }, error = function(e) FALSE)
+        }
+        vol_info[[export_files[loop_qtest_h]]] <- if (eq_path) "equality" else if (is.null(vol_why)) "" else vol_why
         h_num_mn <- q2d(A)
         is_eq_mn <- h_num_mn[, 1] == 1
         if (any(is_eq_mn)) {
@@ -22922,10 +25005,19 @@ server <- shinyServer(function(input, output, session) {
 
 
         files <- c(fileName, files)
+
+        if (!is.null(eq_C_mn)) {
+          fileName <- paste("C_", export_files[loop_qtest_h], ".csv", sep = "")
+          write.table(eq_C_mn, fileName, quote = TRUE, col.names = TRUE, row.names = FALSE, sep = ",")
+          files <- c(fileName, files)
+          fileName <- paste("d_", export_files[loop_qtest_h], ".csv", sep = "")
+          write.table(eq_d_mn, fileName, quote = FALSE, col.names = FALSE, row.names = FALSE, sep = ",")
+          files <- c(fileName, files)
+        }
       }
 
       # which models have volume (the script does not have to guess)
-      utils::write.csv(data.frame(model = names(vol_info), volume = ifelse(nzchar(unlist(vol_info)), "zero", "positive"),
+      utils::write.csv(data.frame(model = names(vol_info), volume = ifelse(unlist(vol_info) == "equality", "equality", ifelse(nzchar(unlist(vol_info)), "zero", "positive")),
                                   reason = unlist(vol_info), row.names = NULL), "model_info.csv", row.names = FALSE)
       files <- c(files, "model_info.csv")
 
@@ -22969,7 +25061,7 @@ server <- shinyServer(function(input, output, session) {
       on.exit(setwd(owd))
       files <- NULL
 
-      download_v_names <- names(v_reactive)
+      download_v_names <- Filter(function(nm) !is.null(isolate(v_reactive[[nm]])), names(v_reactive))
 
       download_v_names <- download_v_names[download_v_names %in% names_models_reactive$value]
       download_v_names <- names_models_reactive$value[names_models_reactive$value %in% download_v_names]
@@ -23256,6 +25348,27 @@ server <- shinyServer(function(input, output, session) {
             )
           })
 
+          # what the approximation adds on top of the typed rows (the orderings that follow across the relaxed equalities)
+          output[[paste0("eq_tol_preview_", ii)]] <- renderUI({
+            tol <- vapply(seq_along(clauses), function(k) {
+              on <- isTRUE(input[[paste0("eq_tol_switch_", ii, "_", k)]])
+              val <- input[[paste0("eq_tol_value_", ii, "_", k)]]
+              if (on && !is.null(val) && !is.na(val)) val else 0
+            }, numeric(1))
+            if (all(tol == 0)) return(NULL)
+            imp <- tryCatch(isolate(extract_info(spec, ii, data.frame(model_name, spec, stringsAsFactors = FALSE), preview_tol = tol)), error = function(e) NULL)
+            if (is.null(imp) || length(imp$right) == 0) return(NULL)
+            txt <- unique(Filter(Negate(is.null), lapply(seq_along(imp$right), function(r) implied_row_text(imp$left[r, ], imp$right[r]))))
+            txt <- unlist(txt)
+            if (length(txt) == 0) return(NULL)
+            tags$div(
+              class = "fairy-eq-tol-implied",
+              style = "margin-top:10px; padding:8px 10px; background:#f1f5f9; border-radius:8px; font-size:12.5px; line-height:1.5;",
+              tags$div(style = "color:#475569; margin-bottom:3px;", "Also kept, because it follows from the equalities that are now approximate:"),
+              tags$div(lapply(txt, function(x) tags$code(x, style = "display:inline-block; margin:0 6px 4px 0;")))
+            )
+          })
+
           showModal(modalDialog(
             title = NULL,
             size = "s",
@@ -23266,10 +25379,11 @@ server <- shinyServer(function(input, output, session) {
             ),
             tags$p(
               class = "fairy-eq-tol-help",
-              "Turn an equality on to treat it as approximate and set its tolerance — e.g. .05 turns p1 = p2 into p1 - p2 ≤ .05 and -p1 + p2 ≤ .05. Leave off to keep it exact. A chain like p1 = p2 = p3 stands for all its pairs, so each pair has its own setting."
+              "Turn an equality on to treat it as approximate and set its tolerance — e.g. .05 turns p1 = p2 into p1 - p2 ≤ .05 and -p1 + p2 ≤ .05. Leave off to keep it exact. A chain like p1 = p2 = p3 stands for all its pairs, so each pair has its own setting. Two probabilities set equal this way count as the same quantity: whatever the model says about one of them also holds for the other."
             ),
             tags$div(id = "fairy-eq-tol-terms", style = "margin:4px 0 8px;"),
             tagList(eq_rows),
+            uiOutput(paste0("eq_tol_preview_", ii)),
             tags$script(HTML("
 (function() {
   var root = document.querySelector('.fairy-eq-tol-modal');
@@ -23369,7 +25483,7 @@ server <- shinyServer(function(input, output, session) {
 ")),
             footer = tagList(
               modalButton("Cancel"),
-              actionBttn(paste0("submit_eq_tol_", ii), "Add", style = "material-flat", color = "primary", size = "sm")
+              actionBttn(paste0("submit_eq_tol_", ii), "Apply", style = "material-flat", color = "primary", size = "sm")
             ),
             easyClose = TRUE,
             fade = TRUE
@@ -23772,7 +25886,7 @@ server <- shinyServer(function(input, output, session) {
     # "default" keeps their value, not the recomputed one.
     d <- isolate(counter$n)
     resolved_defaults <- c(
-      error_cb = "0.1", random_walk_cb = "Coordinate Directions Hit-and-Run",
+      error_cb = "0.001", random_walk_cb = "Coordinate Directions Hit-and-Run",
       walk_length_cb = "1", win_len_cb = as.character(400 + 3 * d^2),
       error_sob = "1", random_walk_sob = "Coordinate Directions Hit-and-Run",
       walk_length_sob = as.character(floor(10 + d / 10)),
@@ -23788,7 +25902,7 @@ server <- shinyServer(function(input, output, session) {
       )
     }
     showModal(modalDialog(
-      title = "Algorithm settings",
+      title = "Approximation settings",
       class = "fairy-algo-modal",
       tabsetPanel(
         tabPanel("Cooling Bodies",
@@ -23847,7 +25961,7 @@ server <- shinyServer(function(input, output, session) {
           "See the ",
           tags$a(href = "https://cran.r-project.org/web/packages/volesti/volesti.pdf",
             "volesti manual", target = "_blank"),
-          " for details. Fields are pre-filled with each algorithm's own default."
+          " for details. Fields are pre-filled with the own default of each approximation algorithm."
         ),
         actionBttn("submit", "Save", style = "material-flat", color = "primary", size = "xs")
       ),
@@ -23900,7 +26014,7 @@ server <- shinyServer(function(input, output, session) {
       # which is all this needed in the first place.
       req(select_v, cancelOutput = TRUE)
       select_v <- as.character(select_v)[1]
-      if (identical(select_v, "NA")) select_v <- names(v_reactive)[1]
+      if (identical(select_v, "NA")) select_v <- Filter(function(nm) !is.null(isolate(v_reactive[[nm]])), names(v_reactive))[1]
       req(select_v, !is.na(select_v), cancelOutput = TRUE)
 
       # select_v can point at a model that no longer has a V-representation
