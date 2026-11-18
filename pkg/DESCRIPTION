@@ -28,6 +28,7 @@ RoxygenNote: 7.3.2
 Depends: R (>= 4.1.0)
 Imports:
     geometry,
+    gmp,
     MASS,
     rcdd,
     stats,

@@ -165,6 +165,12 @@ fairy_volume <- function(h, n_p = NULL, method = c("volesti", "exact", "mc", "au
   method <- match.arg(method)
   h <- resolve_h(h, n_p = n_p)
   jt <- attr(h, "fairy_joint")
+  if (!is.null(jt) && !is.null(jt$hs)) {     # labs with different probabilities: the volume is the product over the labs
+    vs <- lapply(jt$hs, function(x) fairy_volume(x, method = method, n_samples = n_samples, time_limit = time_limit, ...))
+    vol <- prod(vapply(vs, function(x) x$volume, numeric(1))); dm <- vapply(vs, function(x) x$dim, numeric(1))
+    return(list(volume = vol, se = NA_real_, method = paste0("product of ", vs[[1]]$method), dim = if (any(dm < 0)) -1L else as.integer(sum(dm)),
+                max_bf = if (vol > 0) 1 / vol else Inf))
+  }
   if (!is.null(jt)) {
     v1 <- fairy_volume(jt$h, method = method, n_samples = n_samples, time_limit = time_limit, ...)
     return(list(volume = v1$volume^jt$r, se = NA_real_, method = paste0("product of ", v1$method),

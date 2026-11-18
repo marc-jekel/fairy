@@ -303,12 +303,41 @@ fairy_write_multinomineq <- function(models, n_p = NULL, file = NULL, approx_tol
 }
 
 # writes the files of the multinomineq archive into the folder `dir`; returns the file names
+# Rows 0 <= p_j <= 1 of every probability (character rcdd matrix with the column names `cn`)
+mn_bound_rows <- function(k, cn) {
+  m <- matrix("0", nrow = 2 * k, ncol = k + 2)
+  for (j in seq_len(k)) { m[j, 2 + j] <- "1"; m[k + j, 2] <- "1"; m[k + j, 2 + j] <- "-1" }
+  colnames(m) <- cn
+  m
+}
+
+# Does an H-representation (character rcdd matrix, after the equalities p_i = p_j are merged) have volume? NULL = yes,
+# otherwise the reason as text: an exact equality is left, or some inequalities hold with equality everywhere (as in the app).
+mn_volume_zero <- function(A) {
+  num <- q2d(A)
+  labs <- colnames(A)[-(1:2)]
+  eqs <- which(num[, 1] == 1)
+  if (length(eqs) > 0) {
+    txt <- vapply(eqs, function(r) {
+      cf <- num[r, -(1:2)]; nz <- which(abs(cf) > 1e-12)
+      lhs <- paste(vapply(nz, function(j) paste0(if (abs(cf[j] - 1) < 1e-12) "" else format(cf[j], digits = 4), labs[j]), character(1)), collapse = " + ")
+      paste0(lhs, " = ", format(-num[r, 2], digits = 4))
+    }, character(1))
+    return(paste0("it contains the exact equality ", paste(txt, collapse = "; "), " (other than p = p)"))
+  }
+  hh <- A; attr(hh, "representation") <- "H"
+  lin <- tryCatch(rcdd::linearity(hh), error = function(e) integer(0))
+  if (length(lin) > 0) return("some of its inequalities hold with equality everywhere, so it is flat in some direction")
+  NULL
+}
+
 mn_write_files <- function(models, n_p, dir, approx_tol, reduce, order, data, settings, analysis) {
   if (is.null(names(models))) names(models) <- paste0("M", seq_along(models))
   owd <- setwd(dir)
   on.exit(setwd(owd))
   files <- character()
   info <- list()
+  vol_info <- list()
 
   for (nm in names(models)) {
     h <- export_h_of(models[[nm]], n_p, approx_tol, reduce)
@@ -317,8 +346,10 @@ mn_write_files <- function(models, n_p, dir, approx_tol, reduce, order, data, se
     lab_full <- colnames(h)[-(1:2)]
     info[[nm]] <- list(labels = lab_full, stem = safe_nm)
 
+    h_orig <- h
     # equalities p_i = p_j: one free parameter for the equal probabilities (map file), as in the app
     red <- reduce_equal_probs(q2d(h))
+    map_mn <- NULL
     if (!is.null(red)) {
       coefs <- h[red$keep, -(1:2), drop = FALSE]
       newc <- do.call(cbind, lapply(seq_along(red$groups), function(g) Reduce(qpq, lapply(which(red$map == g), function(j) coefs[, j]))))
@@ -326,10 +357,27 @@ mn_write_files <- function(models, n_p, dir, approx_tol, reduce, order, data, se
       h2 <- cbind(h[red$keep, 1:2, drop = FALSE], newc)
       colnames(h2) <- c(colnames(h)[1:2], grp_lab)
       h <- h2
-      file_map <- paste0("map_", safe_nm, ".csv")
-      write.table(red$map, file_map, quote = FALSE, col.names = FALSE, row.names = FALSE, sep = ",")
-      files <- c(files, file_map)
+      map_mn <- red$map
     }
+    # a model with other exact equalities (sums, fixed values) is analysed by the script itself: the equalities go to their own
+    # files C_ / d_ (all of them, the merged p_i = p_j ones too), the inequalities and the bounds 0 <= p <= 1 to A_ / b_
+    vol_why <- tryCatch(mn_volume_zero(h), error = function(e) NULL)
+    eq_C <- NULL; eq_d <- NULL; eq_path <- FALSE
+    if (!is.null(vol_why) && grepl("exact equality", vol_why, fixed = TRUE)) {
+      eq_path <- tryCatch({
+        num_o <- q2d(h_orig); is_eq_o <- num_o[, 1] == 1
+        Cm <- qneg_m(h_orig[is_eq_o, 3:ncol(h_orig), drop = FALSE]); dv <- h_orig[is_eq_o, 2]
+        colnames(Cm) <- lab_full
+        ineq_o <- h_orig[!is_eq_o, , drop = FALSE]
+        bnd_o <- mn_bound_rows(length(lab_full), colnames(h_orig))
+        h <- rbind(matrix(as.character(ineq_o), ncol = ncol(h_orig)), bnd_o)
+        colnames(h) <- colnames(h_orig)
+        eq_C <- Cm; eq_d <- dv
+        map_mn <- NULL
+        TRUE
+      }, error = function(e) FALSE)
+    }
+    vol_info[[safe_nm]] <- if (eq_path) "equality" else if (is.null(vol_why)) "" else vol_why
 
     # an equality row means a.p = -b: add the sign-flipped copy so that both directions are inequalities
     is_eq <- q2d(h)[, 1] == 1
@@ -344,13 +392,37 @@ mn_write_files <- function(models, n_p, dir, approx_tol, reduce, order, data, se
     A   <- qneg_m(h[, 3:ncol(h), drop = FALSE])
     colnames(A) <- colnames(h)[3:ncol(h)]
 
+    # names like p_{C,i} contain a comma: the header is quoted, otherwise the columns shift when the script reads the file
     file_A <- paste0("A_", safe_nm, ".csv")
-    write.table(A, file_A, quote = FALSE, col.names = TRUE, row.names = FALSE, sep = ",")
+    write.table(A, file_A, quote = TRUE, col.names = TRUE, row.names = FALSE, sep = ",")
     files <- c(files, file_A)
+
+    if (!is.null(map_mn)) {
+      file_map <- paste0("map_", safe_nm, ".csv")
+      write.table(map_mn, file_map, quote = FALSE, col.names = FALSE, row.names = FALSE, sep = ",")
+      files <- c(files, file_map)
+    }
 
     file_b <- paste0("b_", safe_nm, ".csv")
     write.table(b, file_b, quote = FALSE, col.names = FALSE, row.names = FALSE, sep = ",")
     files <- c(files, file_b)
+
+    if (!is.null(eq_C)) {
+      file_C <- paste0("C_", safe_nm, ".csv")
+      write.table(eq_C, file_C, quote = TRUE, col.names = TRUE, row.names = FALSE, sep = ",")
+      file_d <- paste0("d_", safe_nm, ".csv")
+      write.table(eq_d, file_d, quote = FALSE, col.names = FALSE, row.names = FALSE, sep = ",")
+      files <- c(files, file_C, file_d)
+    }
+  }
+
+  # which models have volume (the script does not have to guess), and in which order they are analysed
+  if (isTRUE(analysis)) {
+    utils::write.csv(data.frame(model = names(vol_info),
+                                volume = ifelse(unlist(vol_info) == "equality", "equality", ifelse(nzchar(unlist(vol_info)), "zero", "positive")),
+                                reason = unlist(vol_info), row.names = NULL), "model_info.csv", row.names = FALSE)
+    writeLines(vapply(info, function(i) i$stem, character(1)), "model_order.txt")
+    files <- c(files, "model_info.csv", "model_order.txt")
   }
 
   if (isTRUE(analysis)) {

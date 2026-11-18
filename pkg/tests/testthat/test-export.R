@@ -19,11 +19,15 @@ test_that("QTEST and multinomineq writers accept strings and H-representations",
   expect_equal(as.integer(readLines(file.path(d, "m", "map_m2.csv"))), c(1L, 2L, 2L))
   expect_true("map_m2.csv" %in% mf)
   expect_false("map_m1.csv" %in% mf)
-  # an equality that is not p = p stays in both directions (and the model has volume zero)
+  # an equality that is not p = p (model with volume zero) is written as in the app: the equality goes to its own files
+  # C_x.csv and d_x.csv (C p = d), A_x.csv and b_x.csv hold the inequality and the bounds 0 <= p <= 1 (9 rows)
   e <- fairy_write_multinomineq(c(x = "p1 = 0.3; p2 > p3"), n_p = 3, file = file.path(d, "e.tar"))
   utils::untar(e, exdir = file.path(d, "e"))
   expect_false(file.exists(file.path(d, "e", "map_x.csv")))
-  expect_equal(length(readLines(file.path(d, "e", "b_x.csv"))), 5)   # p2 > p3, p2 >= 0, p3 <= 0 bound, and p1 = 0.3 twice
+  expect_true(all(c("C_x.csv", "d_x.csv", "model_info.csv", "model_order.txt") %in% list.files(file.path(d, "e"))))
+  expect_equal(readLines(file.path(d, "e", "d_x.csv")), "3/10")
+  expect_equal(length(readLines(file.path(d, "e", "b_x.csv"))), 9)
+  expect_equal(read.csv(file.path(d, "e", "model_info.csv"))$volume, "equality")
 })
 
 test_that("fairy_write_qtest(order = ) puts the probabilities of a model in the chosen order", {

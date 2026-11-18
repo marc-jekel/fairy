@@ -1,3 +1,61 @@
+# What follows across a relaxed (approximate) equality in which one side is a single probability (p_i = p_j, p_i = a number, p_i = a sum). In "p1 >= p2 = p3 >= p4" the exact model also says p1 >= p3 and p2 >= p4; replacing
+# "p2 = p3" by |p2 - p3| <= tol would keep only the neighbours. The rule: p2 and p3 are the same quantity, so every inequality of the model (also sums, and the bounds
+# 0 <= p <= 1) in which one of them occurs also holds with the other one in its place. The rule is applied again to the new rows until nothing new appears.
+# Rows that come from exact equalities only are not added (they hold anyway). Equalities of other kinds (averages, sums, a probability equal to a number) are not
+# touched: their tolerance means exactly what it says.
+# left/right/ops: the rows of the exact model ("below": left %*% p <= right, "equal"), relaxed: which rows are relaxed equalities.
+# Returns the rows to add (list(left, right, ops)), or NULL.
+implied_across_relaxed <- function(left, right, ops, relaxed, usable = NULL, max_rows = 1500L) {
+  n <- ncol(left); nr <- nrow(left)
+  if (is.null(n) || is.null(nr) || nr == 0 || !any(relaxed)) return(NULL)
+  qz <- function(x) rcdd::q2d(x) == 0
+  norm_row <- function(l, r) {            # divide by the absolute value of the first non-zero coefficient, so that equal rows look equal
+    nz <- which(!qz(l)); if (length(nz) == 0) return(NULL)
+    c1 <- l[nz[1]]; d <- if (rcdd::q2d(c1) < 0) rcdd::qneg(c1) else c1
+    list(l = rcdd::qdq(l, rep(d, n)), r = rcdd::qdq(r, d))
+  }
+  key_of <- function(l, r) paste(c(l, r), collapse = "|")
+  ops <- as.character(ops); left <- matrix(as.character(left), nr, n); right <- as.character(right)
+  # only equalities between two single probabilities (p_i = p_j) are tools: such two are the same quantity, so everything that holds for one holds for the other.
+  # Other equalities (averages, sums, a probability equal to a number) keep their literal meaning: a tolerance is just a tolerance there.
+  is_same <- function(i) { v <- left[i, ]; sum(v == "1") == 1 && sum(v == "-1") == 1 && all(v %in% c("0", "1", "-1")) && right[i] == "0" }
+  # usable[i]: one side of that equality is a single probability (p = p, p = number, p = sum). For two sums on both sides (averages) nothing is named, so nothing is transferred.
+  is_tool <- function(i) if (is.null(usable)) is_same(i) else isTRUE(usable[i])
+  eqs <- lapply(Filter(is_tool, which(ops == "equal")), function(i) list(a = left[i, ], f = right[i], relaxed = isTRUE(relaxed[i])))
+  if (!any(vapply(eqs, function(e) e$relaxed, logical(1)))) return(NULL)
+  rows <- list(); known <- new.env(hash = TRUE)       # key -> index of the row that carries the flag "derived through a relaxed equality"
+  push <- function(l, r, used, orig) {
+    nm <- norm_row(l, r); if (is.null(nm)) return(invisible(FALSE))
+    k <- key_of(nm$l, nm$r)
+    if (!is.null(known[[k]])) {
+      j <- known[[k]]
+      if (used && !rows[[j]]$used) { rows[[j]]$used <<- TRUE; rows[[length(rows) + 1]] <<- list(l = nm$l, r = nm$r, used = TRUE, orig = rows[[j]]$orig, key = k) }
+      return(invisible(FALSE))
+    }
+    rows[[length(rows) + 1]] <<- list(l = nm$l, r = nm$r, used = used, orig = orig, key = k); known[[k]] <- length(rows); invisible(TRUE)
+  }
+  for (i in which(ops == "below")) push(left[i, ], right[i], FALSE, TRUE)
+  for (v in seq_len(n)) {                  # the bounds 0 <= p <= 1 take part, too
+    u <- rep("0", n); u[v] <- "1"; push(u, "1", FALSE, TRUE)
+    u[v] <- "-1"; push(u, "0", FALSE, TRUE)
+  }
+  i <- 1L
+  while (i <= length(rows) && length(rows) < max_rows) {
+    rw <- rows[[i]]; i <- i + 1L
+    for (e in eqs) for (x in which(!qz(e$a))) {
+      if (qz(rw$l[x])) next
+      lam <- rcdd::qdq(rw$l[x], e$a[x])
+      nl <- rcdd::qmq(rw$l, rcdd::qxq(rep(lam, n), e$a)); nrh <- rcdd::qmq(rw$r, rcdd::qxq(lam, e$f))
+      push(nl, nrh, rw$used || e$relaxed, FALSE)
+    }
+  }
+  keep <- Filter(function(rw) rw$used && !rw$orig, rows)
+  if (length(keep) == 0) return(NULL)
+  seen <- character(); L <- NULL; R <- character()
+  for (rw in keep) { if (rw$key %in% seen) next; seen <- c(seen, rw$key); L <- rbind(L, rw$l); R <- c(R, rw$r) }
+  list(left = L, right = R, ops = rep("below", length(R)))
+}
+
 # Parses a constraint string (or vector of strings) into the matrices
 # needed by rcdd::makeH().  Returns a list with:
 #   $ineq_eq_left  - character matrix  (rows = constraints, cols = parameters)
@@ -334,6 +392,7 @@ extract_info <- function(constraints, n_p, approx_tol = 0) {
   ineq_eq_left   <- matrix(NA_character_, nrow = numb_equl_ineq, ncol = n_p)
   ineq_eq_right  <- rep(NA_character_, numb_equl_ineq)
   all_operators  <- rep(NA_character_, numb_equl_ineq)
+  eq_single_side <- rep(FALSE, numb_equl_ineq)   # one side of the relation is a single probability (no sum, no constant)
 
   for (loop_rel in seq_along(all_extracted)) {
     ar <- data.frame(all_extracted[[loop_rel]])
@@ -381,6 +440,7 @@ extract_info <- function(constraints, n_p, approx_tol = 0) {
     ineq_eq_left[loop_rel, -as.numeric(unlist(total_left[1, ]))]  <- "0"
     ineq_eq_right[loop_rel] <- unlist(total_right[3, ])
     all_operators[loop_rel] <- op
+    { cf <- rcdd::q2d(ineq_eq_left[loop_rel, ]); eq_single_side[loop_rel] <- op == "equal" && (sum(cf > 0) == 1 || sum(cf < 0) == 1) }
   }
 
   # ---- approximate equalities ----
@@ -412,6 +472,14 @@ extract_info <- function(constraints, n_p, approx_tol = 0) {
         qpq(qneg(ineq_eq_right[i]), q_from_number(tol_each[m]))
       )
       add_ops <- c(add_ops, "below", "below")
+    }
+
+    # the orderings that follow across the relaxed equalities stay (p1 >= p2 = p3: still p1 >= p3)
+    imp <- implied_across_relaxed(ineq_eq_left, ineq_eq_right, all_operators, relaxed, usable = eq_single_side)
+    if (!is.null(imp)) {
+      add_left  <- rbind(add_left, imp$left)
+      add_right <- c(add_right, imp$right)
+      add_ops   <- c(add_ops, imp$ops)
     }
 
     keep          <- !relaxed

@@ -52,7 +52,8 @@ reproducible analyses. It lives in the folder [`pkg/`](pkg) of this repository:
 
 ```r
 # install.packages("remotes")
-remotes::install_github("marc-jekel/fairy", subdir = "pkg", upgrade = "always", build_vignettes = TRUE)
+download.file("https://anonymous.4open.science/api/repo/fairy-B0F2/zip", "fairy.zip", mode = "wb")   # zip of the anonymized repository (review)
+remotes::install_local("fairy.zip", subdir = "pkg", upgrade = "always", build_vignettes = TRUE)
 library(fairy)
 
 fairy_constraints("p1 > p2 > p3")   # H-representation as readable constraints

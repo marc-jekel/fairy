@@ -17058,8 +17058,8 @@ server <- shinyServer(function(input, output, session) {
         cm("To open it, remove the '#' in front of browseURL() below and run the line, or paste the link into a browser. Changes made in the app afterwards are not written back to this script."),
         paste0("fairy_app_url <- ", q(app_url)), "# browseURL(fairy_app_url)", ""),
       "# install.packages(\"remotes\")",
-      "# remotes::install_github(\"marc-jekel/fairy\", subdir = \"pkg\",",
-      "#                         upgrade = \"always\")",
+      "# download.file(\"https://anonymous.4open.science/api/repo/fairy-B0F2/zip\", \"fairy.zip\", mode = \"wb\")",
+      "# remotes::install_local(\"fairy.zip\", subdir = \"pkg\", upgrade = \"always\")",
       "library(fairy)", "",
       paste0("n_p <- ", n_p, "   # number of probabilities"), ""
     )
