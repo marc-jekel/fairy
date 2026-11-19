@@ -4895,22 +4895,26 @@ ui <- shinyUI(fluidPage(
             es.push({ ix: ix, from: +(up ? m[1] : m[3]), to: +(up ? m[3] : m[1]), strict: strict });
           });
           var out = clauses.map(function() { return null; });
-          es.forEach(function(e) {
+          // one after the other, from the last clause to the first: a clause is marked when the clauses that are still left
+          // (not marked yet) lead from the larger to the smaller probability. So the marked clauses can all be deleted at once;
+          // in a cycle (p1 >= p2 and p1 <= p2) one clause always stays. Of two identical clauses the later one is marked.
+          var removed = {};
+          for (var ei = es.length - 1; ei >= 0; ei--) {
+            var e = es[ei];
             var seen = {}, stack = [[e.from, false]], found = false;
             seen[e.from + ':0'] = true;
             while (stack.length && !found) {
               var cur = stack.pop();
               es.forEach(function(f) {
-                if (found || f === e || f.from !== cur[0]) return;
-                if (f.from === e.from && f.to === e.to && f.strict === e.strict && f.ix > e.ix) return;   // the first of two identical clauses stays
+                if (found || f === e || removed[f.ix] || f.from !== cur[0]) return;
                 var st = cur[1] || f.strict;
                 if (f.to === e.to && (st || !e.strict)) { found = true; return; }
                 var k = f.to + ':' + (st ? 1 : 0);
                 if (!seen[k]) { seen[k] = true; stack.push([f.to, st]); }
               });
             }
-            if (found) out[e.ix] = '1';
-          });
+            if (found) { out[e.ix] = '1'; removed[e.ix] = true; }
+          }
           return out;
         }
         function escapeHtml(s) {
@@ -24122,7 +24126,7 @@ server <- shinyServer(function(input, output, session) {
       tbl <- tags$div(
         tbl, nall)
       # which numbers does this group use: its own, or those of the models with the same number of probabilities / of another unpacked model
-      src_choices <- c("These numbers (typed below)" = "own", stats::setNames(
+      src_choices <- c("Own numbers (typed in this tab)" = "own", stats::setNames(
         vapply(srcs, function(x) x$key, character(1)),
         vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("The same as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
                                   else paste0("The same as ", x$title), character(1))))
@@ -24140,8 +24144,10 @@ server <- shinyServer(function(input, output, session) {
         tags$div(class = "mn-usedby", `data-key` = g$key, style = paste0("margin:2px 0 6px 0;", if (length(users)) "" else " display:none;"),
           tags$span(class = "mn-for", paste0("Also used by: ", paste(users, collapse = ", ")))),
         # two ways (own numbers / the numbers of the one other model): both are shown, a drop-down only from three on
-        if (can_share) (if (length(src_choices) <= 2) radioButtons(paste0("mn_share_", gi), "Numbers", width = "100%", selected = sel_share, choices = src_choices)
-                        else selectInput(paste0("mn_share_", gi), "Numbers", width = "100%", selected = sel_share, choices = src_choices)),
+        if (can_share) tags$div(class = "mn-lead", style = "margin-bottom:4px;",
+          "Each tab uses its own numbers, typed below. Instead, you can use the numbers of another tab, so the same data go into several models."),
+        if (can_share) (if (length(src_choices) <= 2) radioButtons(paste0("mn_share_", gi), "Numbers for this tab", width = "100%", selected = sel_share, choices = src_choices)
+                        else selectInput(paste0("mn_share_", gi), "Numbers for this tab", width = "100%", selected = sel_share, choices = src_choices)),
         if (can_share) conditionalPanel(sprintf("input.mn_share_%d == 'own'", gi), tbl) else tbl)
     }
     for (gi in seq_along(groups)) local({
