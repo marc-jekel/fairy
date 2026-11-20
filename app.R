@@ -1375,6 +1375,10 @@ ui <- shinyUI(fluidPage(
          (instead of their own narrow leftmost column) — lays the
          Name-of-p_i boxes out left-to-right, wrapping as needed. */
       .def-header--pnames { margin-bottom: 10px; }
+      /* names of the probabilities: LaTeX is shown typeset while the field is not in use */
+      .fairy-name-render { position: absolute; display: none; align-items: center; box-sizing: border-box; pointer-events: none; white-space: nowrap; overflow: hidden; z-index: 2; line-height: 1.2; }
+      .fairy-name-render.fairy-name-error { color: #c9353b; }
+      textarea.fairy-name-hide { color: transparent !important; text-shadow: none !important; }
       .def-header--pnames > div {
         display: flex;
         flex-wrap: wrap;
@@ -4178,9 +4182,10 @@ ui <- shinyUI(fluidPage(
               var i = m ? m[1] : '';
               var badge = document.createElement('span');
               badge.className = 'fairy-expand-name-badge';
-              badge.textContent = 'p' + i + ': ' + (ta.value || ('p_{' + i + '}'));
+              badge.innerHTML = 'p' + i + ': ' + (window.fairyTexName ? window.fairyTexName(ta.value || ('p_{' + i + '}')) : '');
               strip.appendChild(badge);
             });
+            setTimeout(function() { try { if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, strip]); } catch (e) {} }, 60);
             return strip;
           }
 
@@ -4215,6 +4220,39 @@ ui <- shinyUI(fluidPage(
           }
           $(document).on('input change', 'textarea[id^=\"textin_name_\"]', fitPNames);
           setInterval(fitPNames, 800);
+          // names of the probabilities: typeset LaTeX while the field is not in use (the real text field keeps its value and shows it again on focus)
+          (function() {
+            var BS = String.fromCharCode(92);
+            function special(t) { return t.indexOf(BS) >= 0 || t.indexOf('^') >= 0 || t.indexOf('_') >= 0; }
+            function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+            window.fairyTexName = function(t) { return special(t) ? BS + '(' + esc(t) + BS + ')' : esc(t); };
+            function refreshName(ta) {
+              if (!ta || !ta.isConnected || !ta.parentElement) return;
+              if (ta.getAttribute('spellcheck') !== 'false') ta.setAttribute('spellcheck', 'false');
+              var ov = ta._fairyOv;
+              if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; }
+              var t = (ta.value || '').trim();
+              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ta.classList.remove('fairy-name-hide'); ov._t = null; return; }
+              var cs = window.getComputedStyle(ta);
+              if (!ta.classList.contains('fairy-name-hide')) ta._fairyColor = cs.color;
+              ov.style.left = ta.offsetLeft + 'px'; ov.style.top = ta.offsetTop + 'px'; ov.style.width = ta.offsetWidth + 'px'; ov.style.height = ta.offsetHeight + 'px';
+              ov.style.padding = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft; ov.style.fontSize = cs.fontSize;
+              ov.style.color = ta._fairyColor || 'inherit';
+              if (ov._t === t && ov.style.display === 'flex') return;
+              ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = '<span>' + BS + '(' + esc(t) + BS + ')</span>';
+              ov.style.display = 'flex'; ta.classList.add('fairy-name-hide');
+              if (window.MathJax && MathJax.Hub) {
+                MathJax.Hub.Queue(['Typeset', MathJax.Hub, ov], function() {
+                  if (ov._t !== t) return;
+                  var mj = ov.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : ''; if (ov.querySelector('.MathJax_Error') || (mj && (rt.indexOf('Math Processing Error') >= 0 || rt.indexOf(BS) >= 0 || rt.indexOf('{') >= 0))) { ov.className = 'fairy-name-render fairy-name-error'; ov.textContent = t; }
+                });
+              }
+            }
+            function isName(el) { return el && el.id && el.id.indexOf('textin_name_') === 0; }
+            document.addEventListener('focusin', function(e) { if (isName(e.target)) refreshName(e.target); });
+            document.addEventListener('focusout', function(e) { var ta = e.target; if (isName(ta)) setTimeout(function() { refreshName(ta); }, 0); });
+            setInterval(function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); }, 700);
+          })();
 
           $(document).on('click', '.fairy-expand-btn', function(e) {
             e.preventDefault();
