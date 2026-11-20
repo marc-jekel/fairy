@@ -4232,7 +4232,7 @@ ui <- shinyUI(fluidPage(
               var ov = ta._fairyOv;
               if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; }
               var t = (ta.value || '').trim();
-              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ta.classList.remove('fairy-name-hide'); ov._t = null; return; }
+              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; return; }
               var cs = window.getComputedStyle(ta);
               if (!ta.classList.contains('fairy-name-hide')) ta._fairyColor = cs.color;
               ov.style.left = ta.offsetLeft + 'px'; ov.style.top = ta.offsetTop + 'px'; ov.style.width = ta.offsetWidth + 'px'; ov.style.height = ta.offsetHeight + 'px';
@@ -4240,10 +4240,11 @@ ui <- shinyUI(fluidPage(
               ov.style.color = ta._fairyColor || 'inherit';
               if (ov._t === t && ov.style.display === 'flex') return;
               ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = '<span>' + BS + '(' + esc(t) + BS + ')</span>';
-              ov.style.display = 'flex'; ta.classList.add('fairy-name-hide');
+              ov.style.display = 'flex'; ov.style.visibility = 'hidden';
               if (window.MathJax && MathJax.Hub) {
                 MathJax.Hub.Queue(['Typeset', MathJax.Hub, ov], function() {
                   if (ov._t !== t) return;
+                  ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide');
                   var mj = ov.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : ''; if (ov.querySelector('.MathJax_Error') || (mj && (rt.indexOf('Math Processing Error') >= 0 || rt.indexOf(BS) >= 0 || rt.indexOf('{') >= 0))) { ov.className = 'fairy-name-render fairy-name-error'; ov.textContent = t; }
                 });
               }
