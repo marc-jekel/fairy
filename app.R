@@ -6844,7 +6844,7 @@ ui <- shinyUI(fluidPage(
         // speed like a video player: 0.5x ... 4x, 1x is the earlier normal speed
         var SPEEDS = [0.5, 0.75, 1, 1.5, 2, 3, 4], tourSpeedV = 1;
         try { var sv0 = localStorage.getItem('fairy_tour_speed_v'), sv1 = localStorage.getItem('fairy_tour_speed'); if (sv0 && SPEEDS.indexOf(parseFloat(sv0)) >= 0) tourSpeedV = parseFloat(sv0); else if (sv1 === 'slow') tourSpeedV = 0.5; else if (sv1 === 'fast') tourSpeedV = 2; } catch (er) {}
-        try { extras = localStorage.getItem('fairy_tour_extras') === '1'; } catch (er) {}
+        extras = false;   // no extras for now (questions, notes, progress bar, closing experiments)
         function isTutKind() { return !!steps && (steps.kind === 'tutorial' || steps.kind === 'hsm'); }
         function isLastStep(st) { return !!(st.last || (st.lastIfNoExtras && !extras)); }
         function spMul() { return 1 / tourSpeedV; }
@@ -7743,9 +7743,6 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             var md = document.createElement('div'); md.className = 'fairy-tour-speed fairy-tour-modesw'; md.title = 'Watch the pointer do it, or try it yourself';
             [['watch', 'Watch'], ['try', 'Try it yourself']].forEach(function(o) { var mb = document.createElement('button'); mb.type = 'button'; mb.setAttribute('data-k', 'mode-' + o[0]); mb.textContent = o[1]; mb.className = 'fairy-tour-spd' + ((o[0] === 'try') === interactive ? ' on' : ''); md.appendChild(mb); });
             op.appendChild(md);
-            var exs = document.createElement('div'); exs.className = 'fairy-tour-speed fairy-tour-modesw'; exs.title = 'Extras: questions to predict, notes and background, a progress bar, and a closing step with experiments';
-            [['off', 'Extras off'], ['on', 'Extras on']].forEach(function(o) { var eb = document.createElement('button'); eb.type = 'button'; eb.setAttribute('data-k', 'extras-' + o[0]); eb.textContent = o[1]; eb.className = 'fairy-tour-spd' + ((o[0] === 'on') === extras ? ' on' : ''); exs.appendChild(eb); });
-            op.appendChild(exs);
           }
           op.appendChild(spd);
           var ob = document.createElement('button'); ob.type = 'button'; ob.setAttribute('data-k', 'opts'); ob.className = 'fairy-tour-optsbtn'; ob.textContent = optsOpen ? 'Options \\u25B4' : 'Options \\u25BE'; ob.style.marginLeft = 'auto'; dots.appendChild(ob);
