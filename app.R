@@ -5151,7 +5151,8 @@ ui <- shinyUI(fluidPage(
               var view = specView();
               markSpecView();
               var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + view + '\\u0001' + (view === 'names' ? probNames().join('\\u0002') + '\\u0003' + editingNameId() : '');
-              if (pre.dataset.fairyKey === key) return;
+              // unchanged only if the box still holds what was written into it (Shiny writes its own text again when the output is recalculated)
+              if (pre.dataset.fairyKey === key && pre.innerHTML === pre.dataset.fairyOut) return;
               pre.dataset.fairyKey = key;
               var substituted = subst(trueRaw, flagsStr);
               var redundantFlags = redundantStr ? redundantStr.split(',') : null;
@@ -5192,6 +5193,7 @@ ui <- shinyUI(fluidPage(
                   ? '<span class=\"fairy-redundant-clause\" data-tooltip=\"Redundant: already implied by the other constraints\">' + html + '</span>'
                   : html;
               }).join('; ');
+              pre.dataset.fairyOut = pre.innerHTML;
               if (window.fairySyncRows) { window.fairySyncRows(); }
             });
           }, 200);
@@ -6717,23 +6719,31 @@ ui <- shinyUI(fluidPage(
         }
       })();
 
-      // ---- Any click that keeps the server busy for more than a moment: a small Working note (not while the run window or the Go note shows it) ----
+      // ---- Anything that keeps the page busy for more than a moment (the server calculating, or the page still drawing and typesetting after a tab was opened): a small Working note ----
       (function() {
         if (!window.jQuery) return;
-        var timer = null, note = null;
-        function hide() { if (timer) { clearTimeout(timer); timer = null; } if (note && note.parentNode) note.parentNode.removeChild(note); note = null; }
-        jQuery(document).on('shiny:busy', function() {
-          if (timer || note) return;
-          timer = setTimeout(function() {
-            timer = null;
-            var ov = document.getElementById('fairy-run-overlay');
-            if ((ov && ov.classList.contains('active')) || document.getElementById('fairy-running-note')) return;
-            note = document.createElement('div'); note.id = 'fairy-working-note'; note.setAttribute('role', 'status');
-            note.innerHTML = '<span class=\"fairy-running-spin\"></span><span>Working...</span>';
-            document.body.appendChild(note);
-          }, 900);
-        });
-        jQuery(document).on('shiny:idle', hide);
+        var note = null, busySince = 0, quiet = 0;
+        function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; }
+        function mjBusy() { try { var q = window.MathJax && MathJax.Hub && MathJax.Hub.queue; return !!(q && (q.pending > 0 || q.running > 0)); } catch (er) { return false; } }
+        function isBusy() { return jQuery('html').hasClass('shiny-busy') || mjBusy(); }
+        function elsewhere() {
+          var ov = document.getElementById('fairy-run-overlay');
+          return (ov && ov.classList.contains('active')) || !!document.getElementById('fairy-running-note') || !!document.getElementById('fairy-tour-card');
+        }
+        setInterval(function() {
+          if (isBusy()) {
+            quiet = 0;
+            if (!busySince) { busySince = Date.now(); }
+            if (!note && Date.now() - busySince > 600 && !elsewhere() && Date.now() - busySince < 120000) {
+              note = document.createElement('div'); note.id = 'fairy-working-note'; note.setAttribute('role', 'status');
+              note.innerHTML = '<span class=\"fairy-running-spin\"></span><span>Working...</span>';
+              document.body.appendChild(note);
+            }
+          } else {
+            quiet++;
+            if (quiet >= 2) { busySince = 0; hide(); }
+          }
+        }, 150);
       })();
 
       // ---- First visit: Go glows until it has been used once ----
@@ -18718,7 +18728,9 @@ server <- shinyServer(function(input, output, session) {
       m <- gregexpr(paste0("<", tag, ">[^<]*</", tag, ">"), x)
       regmatches(x, m) <- lapply(regmatches(x, m), function(parts) vapply(parts, function(p) {
         ch <- strsplit(gsub("</?[a-z]+>", "", p), "")[[1]]
-        paste(ifelse(ch %in% names(map), map[ch], ch), collapse = "")
+        # characters without a raised/lowered form (a letter such as C or A): written as ^x / _x, so that it cannot be mistaken for the base
+        if (!all(ch %in% names(map))) return(paste0(if (tag == "sup") "^" else "_", if (length(ch) > 1) "{" else "", paste(ch, collapse = ""), if (length(ch) > 1) "}" else ""))
+        paste(map[ch], collapse = "")
       }, character(1)))
       x
     }
