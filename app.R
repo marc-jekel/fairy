@@ -1015,6 +1015,10 @@ ui <- shinyUI(fluidPage(
       body.fairy-par-focus #h_par_chips { display: grid; }
       #h_par_chips button { width: 28px; height: 24px; padding: 0 4px; font-size: 12px; line-height: 1; border: 1px solid var(--fairy-border, #c8cdd8); border-bottom-width: 4px; border-radius: 5px; background: transparent; color: var(--fairy-text, #1d2433); cursor: pointer; }
       #h_par_chips button.off { opacity: .35; filter: grayscale(1); }
+      /* the chips carry the names of the probabilities: they wrap and are as wide as the name needs, a long name is cut with dots */
+      body.fairy-par-focus #h_par_chips, body.fairy-par-focus #fairy-ov-par { display: flex; flex-wrap: wrap; width: 144px; box-sizing: border-box; }
+      #h_par_chips button, #fairy-ov-par button { width: auto; min-width: 28px; max-width: 100%; overflow: hidden; height: auto; min-height: 24px; padding: 2px 5px; }
+      .fairy-chip-lab { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
       body.fairy-par-focus .fairy-pt { cursor: pointer; }
       /* colour by parameter: a switch on the card area, nothing else changes */
       #outP[data-h-color='on'] .fairy-pt, #fairy-card-overlay-content[data-h-color='on'] .fairy-pt { color: var(--pc); }
@@ -4270,6 +4274,11 @@ ui <- shinyUI(fluidPage(
             }
             function isName(el) { return el && el.id && el.id.indexOf('textin_name_') === 0; }
             $(document).on('shown.bs.tab', function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); });
+            // the parameter chips of the H-representation follow a changed name at once
+            var chipTimer = null;
+            function chipsSoon() { if (chipTimer) { clearTimeout(chipTimer); } chipTimer = setTimeout(function() { if (window.fairyParChips) { if (document.getElementById('h_par_chips')) { window.fairyParChips(); } } }, 250); }
+            document.addEventListener('input', function(e) { if (isName(e.target)) chipsSoon(); });
+            document.addEventListener('change', function(e) { if (isName(e.target)) chipsSoon(); });
             document.addEventListener('focusin', function(e) { if (isName(e.target)) refreshName(e.target); });
             document.addEventListener('focusout', function(e) { var ta = e.target; if (isName(ta)) setTimeout(function() { refreshName(ta); }, 0); });
             setInterval(function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); }, 700);
@@ -9455,9 +9464,9 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-par", k);
             var ta = document.getElementById("textin_name_" + k), nm = ta ? (ta.value || "").trim() : "", h = null;
             if (nm) { if (window.fairyNameHtml) { h = window.fairyNameHtml(nm, fairyParChips); } }
-            if (h) { b.innerHTML = h; } else { b.textContent = "p" + k; }
+            if (h) { var lab = document.createElement("span"); lab.className = "fairy-chip-lab"; lab.innerHTML = h; b.appendChild(lab); } else { b.textContent = "p" + k; }
             b.style.borderBottomColor = seen[k];
-            b.title = "Parameter " + k + ": click to deselect or select again";
+            b.title = "p" + k + (nm ? " (" + nm + ")" : "") + ": click to deselect or select again";
             if (g.indexOf(k) !== -1) b.className = "off";
             b.addEventListener("click", function() { fairyEnsureMode("par"); fairyParToggle(k); });
             host.appendChild(b);
@@ -9488,6 +9497,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           fairyHideBtns();
           fairyProjState();
         }
+        window.fairyParChips = fairyParChips;
         document.addEventListener("click", function(e) {
           if (!document.body.classList.contains("fairy-par-focus")) return;
           var tg = e.target;
