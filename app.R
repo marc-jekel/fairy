@@ -4226,11 +4226,28 @@ ui <- shinyUI(fluidPage(
             function special(t) { return t.indexOf(BS) >= 0 || t.indexOf('^') >= 0 || t.indexOf('_') >= 0; }
             function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
             window.fairyTexName = function(t) { return special(t) ? BS + '(' + esc(t) + BS + ')' : esc(t); };
+            // the typeset name as HTML for other places (the parameter chips of the H-representation): from the cache, else it is typeset at once and the callback runs
+            window.fairyNameHtml = function(t, again) {
+              if (!special(t)) return esc(t);
+              var cache = window.__fairyNameCache = window.__fairyNameCache || {};
+              if (cache[t]) return cache[t];
+              if (!window.MathJax || !MathJax.Hub) return null;
+              var tmp = document.createElement('span'); tmp.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;'; tmp.innerHTML = window.fairyTexName(t); document.body.appendChild(tmp);
+              MathJax.Hub.Queue(['Typeset', MathJax.Hub, tmp], function() {
+                var mj = tmp.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : '';
+                if (mj && rt.indexOf(BS) < 0 && rt.indexOf('{') < 0) {
+                  var cp = tmp.cloneNode(true); cp.querySelectorAll('script,.MathJax_Preview').forEach(function(e) { e.remove(); }); cp.querySelectorAll('[id]').forEach(function(e) { e.removeAttribute('id'); }); cache[t] = cp.innerHTML;
+                  if (again) { try { again(); } catch (er) {} }
+                }
+                tmp.remove();
+              });
+              return null;
+            };
             function refreshName(ta) {
               if (!ta || !ta.isConnected || !ta.parentElement) return;
               if (ta.getAttribute('spellcheck') !== 'false') ta.setAttribute('spellcheck', 'false');
               var ov = ta._fairyOv;
-              if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; }
+              if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; try { new ResizeObserver(function() { refreshName(ta); }).observe(ta); } catch (er) {} }
               var t = (ta.value || '').trim();
               if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; return; }
               var cs = window.getComputedStyle(ta);
@@ -4252,6 +4269,7 @@ ui <- shinyUI(fluidPage(
               }
             }
             function isName(el) { return el && el.id && el.id.indexOf('textin_name_') === 0; }
+            $(document).on('shown.bs.tab', function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); });
             document.addEventListener('focusin', function(e) { if (isName(e.target)) refreshName(e.target); });
             document.addEventListener('focusout', function(e) { var ta = e.target; if (isName(ta)) setTimeout(function() { refreshName(ta); }, 0); });
             setInterval(function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); }, 700);
@@ -9434,7 +9452,10 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           var ks = Object.keys(seen).sort(function(a, b) { return a - b; }), g = fairyParList();
           host.innerHTML = "";
           ks.forEach(function(k) {
-            var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-par", k); b.textContent = "p" + k;
+            var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-par", k);
+            var ta = document.getElementById("textin_name_" + k), nm = ta ? (ta.value || "").trim() : "", h = null;
+            if (nm) { if (window.fairyNameHtml) { h = window.fairyNameHtml(nm, fairyParChips); } }
+            if (h) { b.innerHTML = h; } else { b.textContent = "p" + k; }
             b.style.borderBottomColor = seen[k];
             b.title = "Parameter " + k + ": click to deselect or select again";
             if (g.indexOf(k) !== -1) b.className = "off";
