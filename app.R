@@ -6988,7 +6988,7 @@ ui <- shinyUI(fluidPage(
             S('7 Display', 'Switch between light and dark mode, and turn the tool tips on or off.', function() { return [q1('#tips-toggle'), q1('#dm-toggle')]; }),
             S('8 Help', 'What is new, how to report a bug, and the keyboard shortcuts are in the bar at the bottom.', function() { return [q1('#banner')]; }),
             kbdStep(),
-            S('That is it', 'Try an example: type a model such as p1 > p2 > p3 into the first row and press Go. The full tour explains every part of the app.', function() { return []; }, { last: true, full: true })
+            S('That is it', 'Try an example: type a model such as p1 > p2 > p3 into the first row and press Go.', function() { return []; }, { last: true })
           ];
         }
         function fullSteps() {
@@ -7011,7 +7011,7 @@ ui <- shinyUI(fluidPage(
             S('Go', 'Builds the H-representation of every model and starts the analysis. Results appear in tabs at the top.', function() { return [q1('#go_inline')]; }),
             S('Share or save', 'Share link or QR code of this input, save the input as an Excel file, or save an R script that repeats everything with the R package fairy. The buttons are grey until something is entered.', function() { return [q1('#fairy_share_menu')]; }),
             S('Upload', 'Loads a saved input (Excel file) again and continues where you stopped.', function() { return [q1('.fairy-toolbar-fileinput')]; }),
-            S('Take a tour', 'Starts this tour again. You can choose the basic or the full tour.', function() { return [q1('#tour-btn')]; }),
+            S('Take a tour', 'Starts this tour again. You can choose a tutorial, the quick tour or one part only.', function() { return [q1('#tour-btn')]; }),
             S('Tool tips', 'Turns the tool tips and hover hints on or off.', function() { return [q1('#tips-toggle')]; }),
             S('Dark mode', 'Switches between light and dark mode.', function() { return [q1('#dm-toggle')]; }),
             S('Links at the bottom', 'What is new (opens the tutorial page), report a bug, keyboard shortcuts, and this tour.', function() { return [q1('#banner')]; }),
@@ -7346,7 +7346,7 @@ S('Intersections: what two models share', 'Two theories can predict similar thin
             S('Bayes factors of the theories', 'Each row is one theory. The first column is the Bayes factor against the unconstrained model, in which all six probabilities are free: how many times more probable the data are under the theory than under that free model. Above 1 favours the theory, below 1 speaks against it. The second column compares the theory with everything it forbids. The se is the Monte-Carlo error of the estimate, which shrinks with more draws. For m1 (marked) the value is about 0.09: substantial evidence against m1, in line with QTEST in the website tutorial. The note column says why a value is a bound or missing: for example m5 has equalities, so there is no comparison with the complement, and m6 has an exact equality of two averages, which multinomineq cannot handle (m7 and m8 are its approximate versions). The reason is in the data: for puns the numbers fall with age, but m1 says the average over both joke types rises.', function() { var h = shQ('h2'), t2 = shQ('table'); return [h, t2]; }, { pre: async function() { var o = shLabel(/^Overview$/); if (o) o.click(); }, wait: 600, markNote: 'the Bayes factor of m1 against the unconstrained model', marks: function() { return [tcell(shRoot(), /^m1$/, /unconstrained/)]; } }),
             S('How strong is the evidence?', 'The colours follow a common scale (Jeffreys; Lee and Wagenmakers): between 1/10 and 1/3 is moderate evidence against a theory, between 1/30 and 1/10 strong, and below 1/100 extreme. Above 1 it works the same way in favour. m1 with about 0.09 falls into the strong class (between 1/30 and 1/10) against it. How high a value can get in favour is limited by the maximum Bayes factor from the parsimony table: a roomy theory can never be strongly supported.', function() { var r = shRoot(), e = r ? r.querySelector('.scale') : null; return [shown(e) ? e : null]; }, { wait: 300, markNote: 'the evidence scale with its colours', marks: function() { var r = shRoot(), e = r ? r.querySelector('.scale') : null; return [e]; } }),
             S('That is it', 'The window closes with Close. The frequentist tests of the website tutorial still need QTEST. The Bayes factors, the posterior and the diagnostics are available here.', function() { return []; }, { pre: async function() { await sleep(600); await closeModalPtr(); }, wait: 300 }),
-            S('What you have done', 'You went from a verbal theory to a first Bayesian test. Probabilities and theories were typed as constraints; the app turned them into an H- and a V-representation, a polytope, a volume and a largest possible Bayes factor; intersections showed what theories share; and data and a Bayesian analysis showed which theory the data support. Next you can type your own theory into the first row, save or send it with Share or save, and try the second tutorial in this menu, which does the same steps for a real theory (the Heuristic-Systematic Model). The Guide on the website has all inputs of this tutorial to copy, and for frequentist tests the files go to QTEST.', function() { return []; }, { lastIfNoExtras: true, noexample: true })
+            S('What you have done', 'You went from a verbal theory to a first Bayesian test. Probabilities and theories were typed as constraints; the app turned them into an H- and a V-representation, a polytope, a volume and a largest possible Bayes factor; intersections showed what theories share; and data and a Bayesian analysis showed which theory the data support. Next you can type your own theory into the first row and save or send it with Share or save. The Guide on the website has all inputs of this tutorial to copy, and for frequentist tests the files go to QTEST.', function() { return []; }, { lastIfNoExtras: true, noexample: true })
           ];
           AN.forEach(function(x) { x.chIdx = chs.length - 1; A.push(x); });
           A.push(S('Your turn: three experiments', 'After Finish the app is yours. Try these, and guess the result first. 1) In m1 turn one > into <, for example p1 > p2 < p3, press Go and compare the volume under Model Properties. 2) Add p1 > 0.5 to m1: how does the maximum Bayes factor change? 3) Type a mistake on purpose, such as a capital P, and read the hint.', function() { return []; }, { extrasOnly: true, last: true, noexample: true, pre: async function() { await closeModalPtr(); }, wait: 200 }));
@@ -7654,10 +7654,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           }
           group('Tutorial');
           opt('The cringe study', 'The example of the paper, entered for you', tutorialSteps().length, 'tutorial');
-          opt('A real theory: the Heuristic-Systematic Model', 'The online supplement of the paper, entered for you', hsmSteps().length, 'hsm');
           group('Overview');
           var first = opt('Quick tour', 'A first look, from input to results', basicSteps().length, 'basic', true);
-          opt('Full tour', 'Every part of the app, one after the other', allSteps().length, 'full');
           group('One part only');
           opt('Input controls', 'Every control of the Input tab', fullSteps().length, 'input');
           opt('Replication', 'The windows for labs and items', replSteps().length, 'repl');
