@@ -1018,7 +1018,10 @@ ui <- shinyUI(fluidPage(
       /* the chips carry the names of the probabilities: they wrap and are as wide as the name needs, a long name is cut with dots */
       body.fairy-par-focus #h_par_chips, body.fairy-par-focus #fairy-ov-par { display: flex; flex-wrap: wrap; width: 144px; box-sizing: border-box; }
       #h_par_chips button, #fairy-ov-par button { width: auto; min-width: 28px; max-width: 100%; overflow: hidden; height: auto; min-height: 24px; padding: 2px 5px; }
-      .fairy-chip-lab { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+      .fairy-chip-lab { display: inline-flex; align-items: center; max-width: 96px; overflow: hidden; white-space: nowrap; vertical-align: middle; }
+      /* a name that does not fit is cut with dots; the full name is in the tooltip */
+      .fairy-name-render.fairy-clip > span:first-child, .fairy-chip-lab.fairy-clip > span:first-child { min-width: 0; overflow: hidden; flex: 0 1 auto; }
+      .fairy-name-render.fairy-clip::after, .fairy-chip-lab.fairy-clip::after { content: '…'; flex: 0 0 auto; padding-left: 1px; }
       body.fairy-par-focus .fairy-pt { cursor: pointer; }
       /* colour by parameter: a switch on the card area, nothing else changes */
       #outP[data-h-color='on'] .fairy-pt, #fairy-card-overlay-content[data-h-color='on'] .fairy-pt { color: var(--pc); }
@@ -4228,6 +4231,12 @@ ui <- shinyUI(fluidPage(
           (function() {
             var BS = String.fromCharCode(92);
             function special(t) { return t.indexOf(BS) >= 0 || t.indexOf('^') >= 0 || t.indexOf('_') >= 0; }
+            window.fairyClipMark = function(box, inner, pad) { if (!box || !inner) return false; box.classList.remove('fairy-clip'); var c = inner.getBoundingClientRect().width > box.clientWidth - (pad || 0) + 1; if (c) box.classList.add('fairy-clip'); return c; };
+            function markClip(ov, ta, t) {
+              var cs = window.getComputedStyle(ov), pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+              var c = ov.classList.contains('fairy-name-error') ? false : window.fairyClipMark(ov, ov.firstElementChild, pad);
+              if (c) { ta.title = t; ta._fairyTitled = true; } else if (ta._fairyTitled) { ta.removeAttribute('title'); ta._fairyTitled = false; }
+            }
             function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
             window.fairyTexName = function(t) { return special(t) ? BS + '(' + esc(t) + BS + ')' : esc(t); };
             // the typeset name as HTML for other places (the parameter chips of the H-representation): from the cache, else it is typeset at once and the callback runs
@@ -4253,15 +4262,15 @@ ui <- shinyUI(fluidPage(
               var ov = ta._fairyOv;
               if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; try { new ResizeObserver(function() { refreshName(ta); }).observe(ta); } catch (er) {} }
               var t = (ta.value || '').trim();
-              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; return; }
+              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; if (ta._fairyTitled) { ta.removeAttribute('title'); ta._fairyTitled = false; } return; }
               var cs = window.getComputedStyle(ta);
               if (!ta.classList.contains('fairy-name-hide')) ta._fairyColor = cs.color;
               ov.style.left = ta.offsetLeft + 'px'; ov.style.top = ta.offsetTop + 'px'; ov.style.width = ta.offsetWidth + 'px'; ov.style.height = ta.offsetHeight + 'px';
               ov.style.padding = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft; ov.style.fontSize = cs.fontSize;
               ov.style.color = ta._fairyColor || 'inherit';
-              if (ov._t === t && ov.style.display === 'flex') return;
+              if (ov._t === t && ov.style.display === 'flex') { markClip(ov, ta, t); return; }
               var cache = window.__fairyNameCache = window.__fairyNameCache || {};
-              if (cache[t]) { ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = cache[t]; ov.style.display = 'flex'; ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide'); return; }
+              if (cache[t]) { ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = cache[t]; ov.style.display = 'flex'; ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide'); markClip(ov, ta, t); return; }
               ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = '<span>' + BS + '(' + esc(t) + BS + ')</span>';
               ov.style.display = 'flex'; ov.style.visibility = 'hidden';
               if (window.MathJax && MathJax.Hub) {
@@ -4269,6 +4278,7 @@ ui <- shinyUI(fluidPage(
                   if (ov._t !== t) return;
                   ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide');
                   var mj = ov.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : ''; if (ov.querySelector('.MathJax_Error') || (mj && (rt.indexOf('Math Processing Error') >= 0 || rt.indexOf(BS) >= 0 || rt.indexOf('{') >= 0))) { ov.className = 'fairy-name-render fairy-name-error'; ov.textContent = t; } else if (mj) { var cp = ov.cloneNode(true); cp.querySelectorAll('script,.MathJax_Preview').forEach(function(e) { e.remove(); }); cp.querySelectorAll('[id]').forEach(function(e) { e.removeAttribute('id'); }); window.__fairyNameCache = window.__fairyNameCache || {}; window.__fairyNameCache[t] = cp.innerHTML; }
+                  markClip(ov, ta, t);
                 });
               }
             }
@@ -9464,12 +9474,13 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-par", k);
             var ta = document.getElementById("textin_name_" + k), nm = ta ? (ta.value || "").trim() : "", h = null;
             if (nm) { if (window.fairyNameHtml) { h = window.fairyNameHtml(nm, fairyParChips); } }
-            if (h) { var lab = document.createElement("span"); lab.className = "fairy-chip-lab"; lab.innerHTML = h; b.appendChild(lab); } else { b.textContent = "p" + k; }
+            if (h) { var lab = document.createElement("span"); lab.className = "fairy-chip-lab"; var inn = document.createElement("span"); inn.innerHTML = h; lab.appendChild(inn); b.appendChild(lab); } else { b.textContent = "p" + k; }
             b.style.borderBottomColor = seen[k];
             b.title = "p" + k + (nm ? " (" + nm + ")" : "") + ": click to deselect or select again";
             if (g.indexOf(k) !== -1) b.className = "off";
             b.addEventListener("click", function() { fairyEnsureMode("par"); fairyParToggle(k); });
             host.appendChild(b);
+            var lb = b.querySelector(".fairy-chip-lab"); if (lb) { if (window.fairyClipMark) { window.fairyClipMark(lb, lb.firstElementChild, 0); } }
           });
           if (ks.length) fairySelectBtns(host, "par", ks);
         }
