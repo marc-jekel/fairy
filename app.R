@@ -5106,7 +5106,7 @@ ui <- shinyUI(fluidPage(
         // how the Model Specification column shows the text: with p1, p2, ... or, when the box show parameter names is ticked, with the names of the probabilities (typeset)
         var specNames = false;
         try { specNames = localStorage.getItem('fairy_spec_names') === '1'; } catch (er) {}
-        function hasOwnNames() { return probNames().some(function(n) { return n && !/^p_?\\{?[0-9]+\\}?$/i.test(n); }); }
+        function hasOwnNames() { return probNames().some(function(n) { return !!n; }); }
         function specView() { return (specNames && hasOwnNames()) ? 'names' : 'p'; }
         function markSpecView() {
           var el = document.getElementById('fairy_spec_names');
@@ -5114,7 +5114,7 @@ ui <- shinyUI(fluidPage(
           var ok = hasOwnNames(), on = specNames && ok;
           el.classList.toggle('on', on); el.classList.toggle('off', !ok);
           el.setAttribute('aria-checked', on ? 'true' : 'false'); el.setAttribute('aria-disabled', ok ? 'false' : 'true');
-          el.title = ok ? 'Show the names of the probabilities instead of p1, p2, ...' : 'No probability has a name of its own yet (see the name fields at the top)';
+          el.title = 'Show the names of the probabilities instead of p1, p2, ...';
         }
         document.addEventListener('click', function(e) {
           var b = e.target && e.target.closest ? e.target.closest('#fairy_spec_names') : null;
