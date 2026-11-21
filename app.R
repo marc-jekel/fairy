@@ -1387,7 +1387,8 @@ ui <- shinyUI(fluidPage(
       .fairy-spec-view { float: right; display: inline-flex; font-size: 10.5px; font-weight: 500; line-height: 1.5; border: 1px solid var(--fairy-border); border-radius: 6px; overflow: hidden; margin-left: 6px; }
       .fairy-spec-view > span { padding: 0 6px; cursor: pointer; color: var(--fairy-text-muted); user-select: none; }
       .fairy-spec-view > span + span { border-left: 1px solid var(--fairy-border); }
-      .fairy-spec-name { white-space: nowrap; }
+      .fairy-spec-name, .fairy-nowrap { white-space: nowrap; }
+      .fairy-spec-name-bad { color: #c9353b; }
       .fairy-spec-view > span.active { background: var(--fairy-primary); color: #fff; }
       .fairy-name-render.fairy-name-error { color: #c9353b; }
       textarea.fairy-name-hide { color: transparent !important; text-shadow: none !important; }
@@ -4249,13 +4250,17 @@ ui <- shinyUI(fluidPage(
             window.fairyNameHtml = function(t, again) {
               if (!special(t)) return esc(t);
               var cache = window.__fairyNameCache = window.__fairyNameCache || {};
+              var bad = window.__fairyNameBad = window.__fairyNameBad || {};
               if (cache[t]) return cache[t];
-              if (!window.MathJax || !MathJax.Hub) return null;
+              if (bad[t] || !window.MathJax || !MathJax.Hub) return null;
               var tmp = document.createElement('span'); tmp.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;'; tmp.innerHTML = window.fairyTexName(t); document.body.appendChild(tmp);
               MathJax.Hub.Queue(['Typeset', MathJax.Hub, tmp], function() {
                 var mj = tmp.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : '';
                 if (mj && rt.indexOf(BS) < 0 && rt.indexOf('{') < 0) {
                   var cp = tmp.cloneNode(true); cp.querySelectorAll('script,.MathJax_Preview').forEach(function(e) { e.remove(); }); cp.querySelectorAll('[id]').forEach(function(e) { e.removeAttribute('id'); }); cache[t] = cp.innerHTML;
+                  if (again) { try { again(); } catch (er) {} }
+                } else {
+                  bad[t] = true;
                   if (again) { try { again(); } catch (er) {} }
                 }
                 tmp.remove();
@@ -5066,24 +5071,27 @@ ui <- shinyUI(fluidPage(
         };
         // a clause with the names of the probabilities in place of p1, p2, ... as HTML: typeset like the names on the Input tab (plain until the typesetting is ready)
         function redrawSpecPres() { document.querySelectorAll('pre[id^=model_spec_display_]').forEach(function(p) { delete p.dataset.fairyKey; }); }
+        // escaped text in which a fraction such as 1/2 is never broken over two lines
+        function plainHtml(x) { return escapeHtml(x).replace(/(\\d+\\/\\d+)/g, '<span class=fairy-nowrap>$1</span>'); }
         function namesHtml(clause) {
           var nm = probNames(), out = '', last = 0, m, st, n, h;
           var re = new RegExp('(^|[^' + WORD + BSL + BSL + '])p([0-9]+)(?![' + WORD + '])', 'g');
           while ((m = re.exec(clause)) !== null) {
             st = m.index + m[1].length;
-            out += escapeHtml(clause.slice(last, st));
+            out += plainHtml(clause.slice(last, st));
             n = nm[parseInt(m[2], 10) - 1];
             if (n) {
               h = window.fairyNameHtml ? window.fairyNameHtml(n, redrawSpecPres) : null;
-              out += '<span class=fairy-spec-name>' + (h === null ? escapeHtml(n) : h) + '</span>';
+              if (h === null && window.__fairyNameBad && window.__fairyNameBad[n]) { out += '<span class=\"fairy-spec-name fairy-spec-name-bad\">' + escapeHtml(n) + '</span>'; }
+              else { out += '<span class=fairy-spec-name>' + (h === null ? escapeHtml(n) : h) + '</span>'; }
             } else { out += 'p' + m[2]; }
             last = m.index + m[0].length;
           }
-          return out + escapeHtml(clause.slice(last));
+          return out + plainHtml(clause.slice(last));
         }
-        // how the Model Specification column shows the text: 'p' = with p1, p2, ...; 'names' = with the names of the probabilities, typeset
+        // how the Model Specification column shows the text: 'p' = with p1, p2, ...; 'names' = with the names of the probabilities, typeset; 'plain' = with the names exactly as in the name fields (code)
         var specView = 'p';
-        try { var svStored = localStorage.getItem('fairy_spec_view'); if (svStored === 'names') { specView = 'names'; } } catch (er) {}
+        try { var svStored = localStorage.getItem('fairy_spec_view'); if (svStored === 'names' || svStored === 'plain') { specView = svStored; } } catch (er) {}
         function markSpecView() {
           document.querySelectorAll('#fairy_spec_view [data-v]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-v') === specView); });
         }
@@ -5117,7 +5125,7 @@ ui <- shinyUI(fluidPage(
               var redundantEl = document.getElementById('redundant_flags_' + m[1]);
               var redundantStr = redundantEl ? redundantEl.textContent : '';
               markSpecView();
-              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + specView + '\\u0001' + (specView === 'names' ? probNames().join('\\u0002') : '');
+              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + specView + '\\u0001' + (specView !== 'p' ? probNames().join('\\u0002') : '');
               if (pre.dataset.fairyKey === key) return;
               pre.dataset.fairyKey = key;
               var substituted = subst(trueRaw, flagsStr);
@@ -5151,12 +5159,15 @@ ui <- shinyUI(fluidPage(
               // #fairy-clause-tooltip (see its own comment near the top
               // of the UI) shows it instead, reading this data-tooltip
               // attribute on hover.
-              pre.innerHTML = clauses.map(function(clause, idx) {
-                var html = specView === 'names' ? namesHtml(clause) : escapeHtml(clause);
+              pre.innerHTML = clauses.map(function(clause0, idx) {
+                // one blank on each side of the relation sign (a chain that was cut into rows left none at the cut)
+                var clause = clause0.replace(/\\s*([\\u2264\\u2265\\u2248=<>])\\s*/g, ' $1 ');
+                var html = specView === 'names' ? namesHtml(clause) : (specView === 'plain' ? plainHtml(window.fairyHandlesToNames(clause)) : plainHtml(clause));
                 return flagsOut[idx] === '1'
                   ? '<span class=\"fairy-redundant-clause\" data-tooltip=\"Redundant: already implied by the other constraints\">' + html + '</span>'
                   : html;
               }).join('; ');
+              if (window.fairySyncRows) { window.fairySyncRows(); }
             });
           }, 200);
         }
@@ -6456,13 +6467,20 @@ ui <- shinyUI(fluidPage(
               });
               if (bottom > top) need = bottom - top + 8;
             }
-            var h = Math.max(base, need);
+            // the Model Specification column grows with its text (typeset names are taller than plain text): the whole row follows
+            var contentH = 0;
+            if (!compact && specs[i]) {
+              var pr0 = specs[i].querySelector('pre');
+              if (pr0) { pr0.style.setProperty('height', 'auto', 'important'); contentH = pr0.offsetHeight; }
+            }
+            var h = Math.max(base, need, contentH);
             setH(names[i], h);
             setH(uniq[i], h);
             if (specs[i]) { setH(specs[i], h); setH(specs[i].querySelector('pre'), h); }
           }
         }
         function later() { clearTimeout(timer); timer = setTimeout(sync, 120); }
+        window.fairySyncRows = later;
         if (window.jQuery) jQuery(document).on('shiny:connected shiny:value shiny:idle', later);
         window.addEventListener('resize', later);
         document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#compact-toggle')) setTimeout(sync, 250); });
@@ -16696,9 +16714,10 @@ server <- shinyServer(function(input, output, session) {
             # Header shown once, above the first model only.
             if (i == 1) tags$label(
               tags$span(id = "fairy_spec_view", class = "fairy-spec-view",
-                tags$span(role = "button", `data-v` = "p", title = "Show p1, p2, ...", "p1"),
-                tags$span(role = "button", `data-v` = "names", title = "Show the names of the probabilities, typeset", "Names")),
-              spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones, as the app understands them. You cannot edit it here. In the constraints you can write p1, p2, ... or the names of the probabilities; the switch on the right shows this text with p1, p2, ... or with the names, typeset.", NULL), class = "control-label"),
+                tags$span(role = "button", `data-v` = "p", title = "Show the probabilities as p1, p2, ...", "p1"),
+                tags$span(role = "button", `data-v` = "names", title = "Show the names of the probabilities, typeset as on the Input tab", "Typeset names"),
+                tags$span(role = "button", `data-v` = "plain", title = "Show the names of the probabilities exactly as typed in the name fields (the LaTeX code, not typeset)", "Plain names")),
+              spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones, as the app understands them. You cannot edit it here. In the constraints you can write p1, p2, ... or the names of the probabilities; the switch on the right shows this text with p1, p2, ..., with the names typeset, or with the names as plain text.", NULL), class = "control-label"),
             # Outer div is a hard overflow:hidden boundary at the fixed
             # box size — see .fairy-model-spec-outer's own comment for why
             # (a Safari-specific scrollbar-space quirk).
