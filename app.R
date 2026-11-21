@@ -3673,6 +3673,8 @@ ui <- shinyUI(fluidPage(
         z-index: 99999;
       }
       .fairy-tooltip:hover::after { opacity: 1; }
+      /* bubbles drawn inside a panel get clipped by it (sidebars, top edge): every data-tooltip uses the fixed bubble of the page instead */
+      .fairy-tooltip[data-tooltip]::after, .fairy-tooltip[data-tooltip]::before { display: none !important; }
       /* Same tooltip, also on keyboard focus (Tab to the button, not
          just mouse hover) — :focus-within so it still works when the
          actual focusable element is a child of the .fairy-tooltip span
@@ -8459,10 +8461,10 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
            }
            function hideTip() { if (tip) tip.style.display = 'none'; }
            document.addEventListener('mouseover', function(e) {
-             var el = e.target && e.target.closest ? e.target.closest('[title], [data-fairy-title]') : null;
+             var el = e.target && e.target.closest ? e.target.closest('[title], [data-fairy-title], .fairy-tooltip[data-tooltip]') : null;
              if (!el || el.id === 'tips-toggle' || el.id === 'dm-toggle' || el.closest('.js-plotly-plot')) { hideTip(); return; }
              var t = el.getAttribute('title');
-             if (t) { el.setAttribute('data-fairy-title', t); el.removeAttribute('title'); } else t = el.getAttribute('data-fairy-title');
+             if (t) { el.setAttribute('data-fairy-title', t); el.removeAttribute('title'); } else t = el.getAttribute('data-fairy-title') || el.getAttribute('data-tooltip');
              if (!t || document.body.classList.contains('fairy-no-tips')) { hideTip(); return; }
              var b = bubble(); b.textContent = t; b.style.display = 'block';
              var r = el.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
@@ -8470,7 +8472,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
              var y = r.top - h - 6; if (y < 6) y = r.bottom + 6;
              b.style.left = x + 'px'; b.style.top = y + 'px';
            }, true);
-           document.addEventListener('mouseout', function(e) { if (!e.relatedTarget || !e.target.closest || !e.relatedTarget.closest || e.target.closest('[data-fairy-title]') !== e.relatedTarget.closest('[data-fairy-title]')) hideTip(); }, true);
+           document.addEventListener('mouseout', function(e) { if (!e.relatedTarget || !e.target.closest || !e.relatedTarget.closest || e.target.closest('[data-fairy-title], .fairy-tooltip[data-tooltip]') !== e.relatedTarget.closest('[data-fairy-title], .fairy-tooltip[data-tooltip]')) hideTip(); }, true);
            document.addEventListener('scroll', hideTip, true);
            document.addEventListener('mousedown', hideTip, true);
          })();
