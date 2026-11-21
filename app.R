@@ -3274,6 +3274,8 @@ ui <- shinyUI(fluidPage(
         }
       }
       body.fairy-results-stale .fairy-h-cards-wrap .model-card { opacity: 0.45; transition: opacity 0.2s; }
+      /* Shiny fades an output to 30% while it is redrawn (for example the tables when a tab is shown again): it looked like the results had become outdated. The small Working... note says that something is going on instead. */
+      .shiny-bound-output.recalculating:not(.js-plotly-plot):not(.plotly) { opacity: 1 !important; }
       .fairy-stale-blink {
         animation: fairyStaleRing 0.9s ease-in-out 5;
         animation-fill-mode: forwards;
