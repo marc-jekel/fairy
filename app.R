@@ -1387,6 +1387,7 @@ ui <- shinyUI(fluidPage(
       .fairy-spec-view { float: right; display: inline-flex; font-size: 10.5px; font-weight: 500; line-height: 1.5; border: 1px solid var(--fairy-border); border-radius: 6px; overflow: hidden; margin-left: 6px; }
       .fairy-spec-view > span { padding: 0 6px; cursor: pointer; color: var(--fairy-text-muted); user-select: none; }
       .fairy-spec-view > span + span { border-left: 1px solid var(--fairy-border); }
+      .fairy-spec-name { white-space: nowrap; }
       .fairy-spec-view > span.active { background: var(--fairy-primary); color: #fff; }
       .fairy-name-render.fairy-name-error { color: #c9353b; }
       textarea.fairy-name-hide { color: transparent !important; text-shadow: none !important; }
@@ -5063,9 +5064,26 @@ ui <- shinyUI(fluidPage(
             });
           } catch (er) { return txt; }
         };
-        // how the Model Specification column shows the text: 'p' = as understood, with p1, p2, ...; 'names' = as understood, with the names; 'typed' = as typed
+        // a clause with the names of the probabilities in place of p1, p2, ... as HTML: typeset like the names on the Input tab (plain until the typesetting is ready)
+        function redrawSpecPres() { document.querySelectorAll('pre[id^=model_spec_display_]').forEach(function(p) { delete p.dataset.fairyKey; }); }
+        function namesHtml(clause) {
+          var nm = probNames(), out = '', last = 0, m, st, n, h;
+          var re = new RegExp('(^|[^' + WORD + BSL + BSL + '])p([0-9]+)(?![' + WORD + '])', 'g');
+          while ((m = re.exec(clause)) !== null) {
+            st = m.index + m[1].length;
+            out += escapeHtml(clause.slice(last, st));
+            n = nm[parseInt(m[2], 10) - 1];
+            if (n) {
+              h = window.fairyNameHtml ? window.fairyNameHtml(n, redrawSpecPres) : null;
+              out += '<span class=fairy-spec-name>' + (h === null ? escapeHtml(n) : h) + '</span>';
+            } else { out += 'p' + m[2]; }
+            last = m.index + m[0].length;
+          }
+          return out + escapeHtml(clause.slice(last));
+        }
+        // how the Model Specification column shows the text: 'p' = with p1, p2, ...; 'names' = with the names of the probabilities, typeset
         var specView = 'p';
-        try { var svStored = localStorage.getItem('fairy_spec_view'); if (svStored === 'p' || svStored === 'names' || svStored === 'typed') { specView = svStored; } } catch (er) {}
+        try { var svStored = localStorage.getItem('fairy_spec_view'); if (svStored === 'names') { specView = 'names'; } } catch (er) {}
         function markSpecView() {
           document.querySelectorAll('#fairy_spec_view [data-v]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-v') === specView); });
         }
@@ -5098,20 +5116,10 @@ ui <- shinyUI(fluidPage(
               // redundancy).
               var redundantEl = document.getElementById('redundant_flags_' + m[1]);
               var redundantStr = redundantEl ? redundantEl.textContent : '';
-              var typedRaw = '';
-              if (specView === 'typed') {
-                var tb = document.getElementById('textin_relations_' + m[1]), sh = document.getElementById('add_for_all_models');
-                var ta1 = tb ? tb.value : '', ta2 = sh ? sh.value : '';
-                typedRaw = (ta1.trim() && ta2.trim()) ? ta1 + '; ' + ta2 : ta1 + ta2;
-              }
               markSpecView();
-              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + specView + '\\u0001' + (specView === 'names' ? probNames().join('\\u0002') : '') + (specView === 'typed' ? typedRaw : '');
+              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + specView + '\\u0001' + (specView === 'names' ? probNames().join('\\u0002') : '');
               if (pre.dataset.fairyKey === key) return;
               pre.dataset.fairyKey = key;
-              if (specView === 'typed' && typedRaw.trim()) {
-                pre.textContent = splitClauses(subst(typedRaw, flagsStr)).join('; ');
-                return;
-              }
               var substituted = subst(trueRaw, flagsStr);
               var redundantFlags = redundantStr ? redundantStr.split(',') : null;
               var rawClauses = splitClauses(substituted);
@@ -5144,7 +5152,7 @@ ui <- shinyUI(fluidPage(
               // of the UI) shows it instead, reading this data-tooltip
               // attribute on hover.
               pre.innerHTML = clauses.map(function(clause, idx) {
-                var html = escapeHtml(specView === 'names' ? window.fairyHandlesToNames(clause) : clause);
+                var html = specView === 'names' ? namesHtml(clause) : escapeHtml(clause);
                 return flagsOut[idx] === '1'
                   ? '<span class=\"fairy-redundant-clause\" data-tooltip=\"Redundant: already implied by the other constraints\">' + html + '</span>'
                   : html;
@@ -16688,10 +16696,9 @@ server <- shinyServer(function(input, output, session) {
             # Header shown once, above the first model only.
             if (i == 1) tags$label(
               tags$span(id = "fairy_spec_view", class = "fairy-spec-view",
-                tags$span(role = "button", `data-v` = "p", title = "As understood, with p1, p2, ...", "p1"),
-                tags$span(role = "button", `data-v` = "names", title = "As understood, with the names of the probabilities", "Names"),
-                tags$span(role = "button", `data-v` = "typed", title = "Exactly as typed", "Typed")),
-              spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones, as the app understands them. You cannot edit it here. In the constraints you can write p1, p2, ... or the names of the probabilities; the switch on the right shows this text with p1, p2, ..., with the names, or exactly as typed.", NULL), class = "control-label"),
+                tags$span(role = "button", `data-v` = "p", title = "Show p1, p2, ...", "p1"),
+                tags$span(role = "button", `data-v` = "names", title = "Show the names of the probabilities, typeset", "Names")),
+              spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones, as the app understands them. You cannot edit it here. In the constraints you can write p1, p2, ... or the names of the probabilities; the switch on the right shows this text with p1, p2, ... or with the names, typeset.", NULL), class = "control-label"),
             # Outer div is a hard overflow:hidden boundary at the fixed
             # box size — see .fairy-model-spec-outer's own comment for why
             # (a Safari-specific scrollbar-space quirk).
