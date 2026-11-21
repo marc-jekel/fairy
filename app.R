@@ -7011,7 +7011,7 @@ ui <- shinyUI(fluidPage(
             S('Go', 'Builds the H-representation of every model and starts the analysis. Results appear in tabs at the top.', function() { return [q1('#go_inline')]; }),
             S('Share or save', 'Share link or QR code of this input, save the input as an Excel file, or save an R script that repeats everything with the R package fairy. The buttons are grey until something is entered.', function() { return [q1('#fairy_share_menu')]; }),
             S('Upload', 'Loads a saved input (Excel file) again and continues where you stopped.', function() { return [q1('.fairy-toolbar-fileinput')]; }),
-            S('Take a tour', 'Starts this tour again. You can choose a tutorial, the quick tour or one part only.', function() { return [q1('#tour-btn')]; }),
+            S('Take a tour', 'Starts this tour again. You can choose the tutorial or the quick tour.', function() { return [q1('#tour-btn')]; }),
             S('Tool tips', 'Turns the tool tips and hover hints on or off.', function() { return [q1('#tips-toggle')]; }),
             S('Dark mode', 'Switches between light and dark mode.', function() { return [q1('#dm-toggle')]; }),
             S('Links at the bottom', 'What is new (opens the tutorial page), report a bug, keyboard shortcuts, and this tour.', function() { return [q1('#banner')]; }),
@@ -7656,13 +7656,6 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           opt('The cringe study', 'The example of the paper, entered for you', tutorialSteps().length, 'tutorial');
           group('Overview');
           var first = opt('Quick tour', 'A first look, from input to results', basicSteps().length, 'basic', true);
-          group('One part only');
-          opt('Input controls', 'Every control of the Input tab', fullSteps().length, 'input');
-          opt('Replication', 'The windows for labs and items', replSteps().length, 'repl');
-          opt('New model from', 'Intersection and mixture of models', combineSteps().length, 'combine');
-          opt('Results', 'H- and V-representation, plots, Parsimony', resultSteps().length, 'results');
-          opt('Run window', 'Progress, skipping and time limits', runSteps().length, 'run');
-          opt('multinomineq', 'Data, run window and results', mnSteps().length, 'mn');
           var foot = document.createElement('div'); foot.className = 'fairy-tour-foot'; foot.style.marginTop = '8px'; foot.appendChild(btn('Cancel', 'end')); card.appendChild(foot);
           place(); setTimeout(place, 150);
           first.focus();
