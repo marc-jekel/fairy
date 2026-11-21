@@ -4253,18 +4253,22 @@ ui <- shinyUI(fluidPage(
               if (!special(t)) return esc(t);
               var cache = window.__fairyNameCache = window.__fairyNameCache || {};
               var bad = window.__fairyNameBad = window.__fairyNameBad || {};
+              var pend = window.__fairyNamePend = window.__fairyNamePend || {};
               if (cache[t]) return cache[t];
               if (bad[t] || !window.MathJax || !MathJax.Hub) return null;
+              // the same text is typeset only once, however often it is asked for meanwhile (every row of the model list asks): all callers are told together
+              if (Object.prototype.hasOwnProperty.call(pend, t)) { if (again) { pend[t].push(again); } return null; }
+              pend[t] = again ? [again] : [];
               var tmp = document.createElement('span'); tmp.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;'; tmp.innerHTML = window.fairyTexName(t); document.body.appendChild(tmp);
               MathJax.Hub.Queue(['Typeset', MathJax.Hub, tmp], function() {
                 var mj = tmp.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : '';
                 if (mj && rt.indexOf(BS) < 0 && rt.indexOf('{') < 0) {
                   var cp = tmp.cloneNode(true); cp.querySelectorAll('script,.MathJax_Preview').forEach(function(e) { e.remove(); }); cp.querySelectorAll('[id]').forEach(function(e) { e.removeAttribute('id'); }); cache[t] = cp.innerHTML;
-                  if (again) { try { again(); } catch (er) {} }
                 } else {
                   bad[t] = true;
-                  if (again) { try { again(); } catch (er) {} }
                 }
+                var cbs = pend[t] || []; delete pend[t];
+                cbs.forEach(function(f) { try { f(); } catch (er) {} });
                 tmp.remove();
               });
               return null;
@@ -5076,9 +5080,13 @@ ui <- shinyUI(fluidPage(
           } catch (er) { return txt; }
         };
         // a clause with the names of the probabilities in place of p1, p2, ... as HTML: typeset like the names on the Input tab (plain until the typesetting is ready)
-        function redrawSpecPres() { document.querySelectorAll('pre[id^=model_spec_display_]').forEach(function(p) { delete p.dataset.fairyKey; }); }
+        var redrawTimer = null;
+        function redrawSpecPres() { if (redrawTimer) { return; } redrawTimer = setTimeout(function() { redrawTimer = null; document.querySelectorAll('pre[id^=model_spec_display_]').forEach(function(p) { delete p.dataset.fairyKey; }); }, 80); }
         // escaped text in which a fraction such as 1/2 is never broken over two lines
         function plainHtml(x) { return escapeHtml(x).replace(/(\\d+\\/\\d+)/g, '<span class=fairy-nowrap>$1</span>'); }
+        // the name field that has the cursor: its text changes with every key, so it is not typeset until the field is left
+        function editingName(k) { var a = document.activeElement; return !!(a && a.id === 'textin_name_' + k && document.hasFocus()); }
+        function editingNameId() { var a = document.activeElement; return (a && a.id && a.id.indexOf('textin_name_') === 0 && document.hasFocus()) ? a.id : ''; }
         function namesHtml(clause) {
           var nm = probNames(), out = '', last = 0, m, st, n, h;
           var re = new RegExp('(^|[^' + WORD + BSL + BSL + '])p([0-9]+)(?![' + WORD + '])', 'g');
@@ -5087,7 +5095,7 @@ ui <- shinyUI(fluidPage(
             out += plainHtml(clause.slice(last, st));
             n = nm[parseInt(m[2], 10) - 1];
             if (n) {
-              h = window.fairyNameHtml ? window.fairyNameHtml(n, redrawSpecPres) : null;
+              h = (window.fairyNameHtml && !editingName(parseInt(m[2], 10))) ? window.fairyNameHtml(n, redrawSpecPres) : null;
               if (h === null && window.__fairyNameBad && window.__fairyNameBad[n]) { out += '<span class=\"fairy-spec-name fairy-spec-name-bad\">' + escapeHtml(n) + '</span>'; }
               else { out += '<span class=fairy-spec-name>' + (h === null ? escapeHtml(n) : h) + '</span>'; }
             } else { out += 'p' + m[2]; }
@@ -5142,7 +5150,7 @@ ui <- shinyUI(fluidPage(
               var redundantStr = redundantEl ? redundantEl.textContent : '';
               var view = specView();
               markSpecView();
-              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + view + '\\u0001' + (view === 'names' ? probNames().join('\\u0002') : '');
+              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + view + '\\u0001' + (view === 'names' ? probNames().join('\\u0002') + '\\u0003' + editingNameId() : '');
               if (pre.dataset.fairyKey === key) return;
               pre.dataset.fairyKey = key;
               var substituted = subst(trueRaw, flagsStr);
