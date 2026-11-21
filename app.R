@@ -21106,6 +21106,9 @@ server <- shinyServer(function(input, output, session) {
           # colour on or off changes nothing in the size or the place of anything
           # position of the parameter in the app's list of probabilities (0 = unknown): the buttons that grey a parameter out use it
           col_par_idx <- match_par(param_base_name(p_names_lt), global_param_names)
+          # a probability that was renamed after the model was built no longer matches by name; as long as the model has all the
+          # probabilities, its columns still stand in the order of the probabilities, so the position tells which one it is
+          if (anyNA(col_par_idx) && length(p_names_lt) == length(global_param_names)) { na_idx <- is.na(col_par_idx); col_par_idx[na_idx] <- which(na_idx) }
           col_par_idx[is.na(col_par_idx)] <- 0L
           term_html <- function(co, j, lead = FALSE)
             item_wrap(j, paste0('<span class="fairy-pt', if (!grepl("\\^\\{\\((?:.*,)?[0-9]+\\)\\}$", p_names_lt[j], perl = TRUE)) ' fairy-pt-solo' else '', '" data-par="', col_par_idx[j], '" style="--pc:', col_color[j], ';">\\(', math_of(co, j, lead), '\\)</span>'))
