@@ -18149,7 +18149,7 @@ server <- shinyServer(function(input, output, session) {
           marker = list(color = darker_col(model_col, 0.65), size = 5, line = list(color = darker_col(model_col, 0.4), width = 1)),
           # what the hover box shows: the model, the vertex number and its coordinates
           text = vapply(seq_len(nrow(matrix_pl)), function(r_i) paste0(name_model, " \u00b7 vertex ", r_i, "<br>",
-            paste(paste0(gsub("[_{}]", "", colnames(matrix_pl)), " = ", format(round(as.numeric(matrix_pl[r_i, ]), 3), trim = TRUE)), collapse = "<br>")), character(1)),
+            paste(paste0(plain_axis_name(colnames(matrix_pl)), " = ", format(round(as.numeric(matrix_pl[r_i, ]), 3), trim = TRUE)), collapse = "<br>")), character(1)),
           hoverinfo = "text",
           name = name_model,
           legendgroup = name_model
