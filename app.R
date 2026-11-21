@@ -4275,17 +4275,21 @@ ui <- shinyUI(fluidPage(
               var ov = ta._fairyOv;
               if (!ov) { ov = document.createElement('div'); ov.className = 'fairy-name-render'; ta.parentElement.style.position = 'relative'; ta.parentElement.appendChild(ov); ta._fairyOv = ov; try { new ResizeObserver(function() { refreshName(ta); }).observe(ta); } catch (er) {} }
               var t = (ta.value || '').trim();
-              if (document.activeElement === ta || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; if (ta._fairyTitled) { ta.removeAttribute('title'); ta._fairyTitled = false; } return; }
+              if ((document.activeElement === ta && document.hasFocus()) || !t || !special(t)) { ov.style.display = 'none'; ov.style.visibility = 'visible'; ta.classList.remove('fairy-name-hide'); ov._t = null; if (ta._fairyTitled) { ta.removeAttribute('title'); ta._fairyTitled = false; } return; }
               var cs = window.getComputedStyle(ta);
               if (!ta.classList.contains('fairy-name-hide')) ta._fairyColor = cs.color;
               ov.style.left = ta.offsetLeft + 'px'; ov.style.top = ta.offsetTop + 'px'; ov.style.width = ta.offsetWidth + 'px'; ov.style.height = ta.offsetHeight + 'px';
               ov.style.padding = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft; ov.style.fontSize = cs.fontSize;
               ov.style.color = ta._fairyColor || 'inherit';
-              if (ov._t === t && ov.style.display === 'flex') { markClip(ov, ta, t); return; }
+              // a typesetting that was started but never came back (slow or blocked MathJax) is started again after a while, instead of leaving the raw code on show for good
+              if (ov._t === t && ov.style.display === 'flex') {
+                if (ov.style.visibility === 'hidden' && ov._pend && Date.now() - ov._pend > 2500) { ov._t = null; }
+                else { markClip(ov, ta, t); return; }
+              }
               var cache = window.__fairyNameCache = window.__fairyNameCache || {};
               if (cache[t]) { ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = cache[t]; ov.style.display = 'flex'; ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide'); markClip(ov, ta, t); return; }
               ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = '<span>' + BS + '(' + esc(t) + BS + ')</span>';
-              ov.style.display = 'flex'; ov.style.visibility = 'hidden';
+              ov.style.display = 'flex'; ov.style.visibility = 'hidden'; ov._pend = Date.now();
               if (window.MathJax && MathJax.Hub) {
                 MathJax.Hub.Queue(['Typeset', MathJax.Hub, ov], function() {
                   if (ov._t !== t) return;
