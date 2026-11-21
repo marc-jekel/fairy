@@ -1384,6 +1384,10 @@ ui <- shinyUI(fluidPage(
       .def-header--pnames { margin-bottom: 10px; }
       /* names of the probabilities: LaTeX is shown typeset while the field is not in use */
       .fairy-name-render { position: absolute; display: none; align-items: center; box-sizing: border-box; pointer-events: none; white-space: nowrap; overflow: hidden; z-index: 2; line-height: 1.2; }
+      .fairy-spec-view { float: right; display: inline-flex; font-size: 10.5px; font-weight: 500; line-height: 1.5; border: 1px solid var(--fairy-border); border-radius: 6px; overflow: hidden; margin-left: 6px; }
+      .fairy-spec-view > span { padding: 0 6px; cursor: pointer; color: var(--fairy-text-muted); user-select: none; }
+      .fairy-spec-view > span + span { border-left: 1px solid var(--fairy-border); }
+      .fairy-spec-view > span.active { background: var(--fairy-primary); color: #fff; }
       .fairy-name-render.fairy-name-error { color: #c9353b; }
       textarea.fairy-name-hide { color: transparent !important; text-shadow: none !important; }
       .def-header--pnames > div {
@@ -1812,7 +1816,6 @@ ui <- shinyUI(fluidPage(
       .fairy-tour-img.zoom { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 94vw; max-height: 92vh; z-index: 10700; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .65); }
       .fairy-tour-spval { display: inline-block; min-width: 3.2em; text-align: center; padding: 6px 4px; font-size: 13px; font-weight: 600; }
       .fairy-tour-spstep { min-width: 2.2em; }
-      .fairy-tour-fun { margin: 0 0 8px; font-style: italic; color: var(--fairy-text-muted, #667085); }
       .fairy-tour-spark { position: fixed; z-index: 10700; pointer-events: none; opacity: 0; animation: fairy-tour-spark-fly 1.5s ease-out forwards; }
       @keyframes fairy-tour-spark-fly { 0% { opacity: 0; transform: translate(0, 0) scale(.5) rotate(0deg); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.1) rotate(160deg); } }
       .fairy-tour-prog { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 8px; font-size: 11px; color: var(--fairy-text-muted, #667085); }
@@ -5009,6 +5012,70 @@ ui <- shinyUI(fluidPage(
         function escapeHtml(s) {
           return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+        // ---- names of the probabilities in the constraint text: p1, p2, ... or the names from the Input tab ----
+        var BSL = String.fromCharCode(92);
+        var LETTERS = 'A-Za-z\\u00C0-\\u02AF\\u0370-\\u03FF\\u0400-\\u04FF';
+        var WORD = '0-9_' + LETTERS;
+        function probNames() {
+          var out = [];
+          document.querySelectorAll('textarea[id^=textin_name_]').forEach(function(t) {
+            var m = t.id.match(/^textin_name_(\\d+)$/);
+            if (m) { out[parseInt(m[1], 10) - 1] = (t.value || '').trim(); }
+          });
+          return out;
+        }
+        function escRe(x) {
+          var sp = '.*+?^$' + '{}()|[]' + BSL, out = '', j;
+          for (j = 0; j < x.length; j++) { if (sp.indexOf(x.charAt(j)) >= 0) { out += BSL; } out += x.charAt(j); }
+          return out;
+        }
+        // names -> p1, p2, ... (the same rules as names_to_handles() in R)
+        window.fairyNamesToHandles = function(txt) {
+          try {
+            if (!txt) { return txt; }
+            var nm = probNames(), map = {}, keys = [], i, k, v, cand, sp, hasLetter = new RegExp('[' + LETTERS + BSL + BSL + ']');
+            for (i = 0; i < nm.length; i++) {
+              if (!nm[i]) { continue; }
+              sp = nm[i].replace(/ /g, '_');
+              cand = [nm[i], sp, nm[i].replace(/[{}]/g, ''), sp.replace(/[{}]/g, '')];
+              for (k = 0; k < cand.length; k++) {
+                v = cand[k];
+                if (!v || /^p[0-9]+$/.test(v) || !hasLetter.test(v)) { continue; }
+                if (!Object.prototype.hasOwnProperty.call(map, v)) { map[v] = 'p' + (i + 1); keys.push(v); }
+                else if (map[v] !== 'p' + (i + 1)) { map[v] = null; }
+              }
+            }
+            keys = keys.filter(function(x) { return map[x]; }).sort(function(a, b) { return b.length - a.length; });
+            var out = String(txt);
+            keys.forEach(function(key) {
+              out = out.replace(new RegExp('(^|[^' + WORD + BSL + BSL + '])' + escRe(key) + '(?![' + WORD + '])', 'g'), function(all, lead) { return lead + map[key]; });
+            });
+            return out;
+          } catch (er) { return txt; }
+        };
+        // p1, p2, ... -> names (a probability without a name keeps its p)
+        window.fairyHandlesToNames = function(txt) {
+          try {
+            var nm = probNames();
+            return String(txt).replace(new RegExp('(^|[^' + WORD + BSL + BSL + '])p([0-9]+)(?![' + WORD + '])', 'g'), function(all, lead, d) {
+              var n = nm[parseInt(d, 10) - 1];
+              return lead + (n ? n : 'p' + d);
+            });
+          } catch (er) { return txt; }
+        };
+        // how the Model Specification column shows the text: 'p' = as understood, with p1, p2, ...; 'names' = as understood, with the names; 'typed' = as typed
+        var specView = 'p';
+        try { var svStored = localStorage.getItem('fairy_spec_view'); if (svStored === 'p' || svStored === 'names' || svStored === 'typed') { specView = svStored; } } catch (er) {}
+        function markSpecView() {
+          document.querySelectorAll('#fairy_spec_view [data-v]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-v') === specView); });
+        }
+        document.addEventListener('click', function(e) {
+          var b = e.target && e.target.closest ? e.target.closest('#fairy_spec_view [data-v]') : null;
+          if (!b) { return; }
+          specView = b.getAttribute('data-v');
+          try { localStorage.setItem('fairy_spec_view', specView); } catch (er) {}
+          markSpecView();
+        });
         function startDisplaySubst() {
           setInterval(function() {
             document.querySelectorAll('pre[id^=\"model_spec_display_\"]').forEach(function(pre) {
@@ -5031,9 +5098,20 @@ ui <- shinyUI(fluidPage(
               // redundancy).
               var redundantEl = document.getElementById('redundant_flags_' + m[1]);
               var redundantStr = redundantEl ? redundantEl.textContent : '';
-              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr;
+              var typedRaw = '';
+              if (specView === 'typed') {
+                var tb = document.getElementById('textin_relations_' + m[1]), sh = document.getElementById('add_for_all_models');
+                var ta1 = tb ? tb.value : '', ta2 = sh ? sh.value : '';
+                typedRaw = (ta1.trim() && ta2.trim()) ? ta1 + '; ' + ta2 : ta1 + ta2;
+              }
+              markSpecView();
+              var key = trueRaw + '\\u0001' + flagsStr + '\\u0001' + redundantStr + '\\u0001' + specView + '\\u0001' + (specView === 'names' ? probNames().join('\\u0002') : '') + (specView === 'typed' ? typedRaw : '');
               if (pre.dataset.fairyKey === key) return;
               pre.dataset.fairyKey = key;
+              if (specView === 'typed' && typedRaw.trim()) {
+                pre.textContent = splitClauses(subst(typedRaw, flagsStr)).join('; ');
+                return;
+              }
               var substituted = subst(trueRaw, flagsStr);
               var redundantFlags = redundantStr ? redundantStr.split(',') : null;
               var rawClauses = splitClauses(substituted);
@@ -5066,7 +5144,7 @@ ui <- shinyUI(fluidPage(
               // of the UI) shows it instead, reading this data-tooltip
               // attribute on hover.
               pre.innerHTML = clauses.map(function(clause, idx) {
-                var html = escapeHtml(clause);
+                var html = escapeHtml(specView === 'names' ? window.fairyHandlesToNames(clause) : clause);
                 return flagsOut[idx] === '1'
                   ? '<span class=\"fairy-redundant-clause\" data-tooltip=\"Redundant: already implied by the other constraints\">' + html + '</span>'
                   : html;
@@ -6519,7 +6597,7 @@ ui <- shinyUI(fluidPage(
         function problems(txt) {
           var m = [];
           if (/p_\\{?\\d+\\}?/i.test(txt)) m.push('Write p1, p2, ... (no underscore or braces), not p_{1}.');
-          else if (/_/.test(txt) || (/[{}]/.test(txt) && !/\\{[^{}]*\\}/.test(txt))) m.push('The characters { } _ are not used here: write p1, p2, ... (braces only for a set such as {p1,p2} = {p1,p2})');
+          else if (/_/.test(txt) || (/[{}]/.test(txt) && !/\\{[^{}]*\\}/.test(txt))) m.push('The characters { } _ are not used here: write p1, p2, ... or a name exactly as on the Input tab (braces only for a set such as {p1,p2} = {p1,p2})');
           if (/(^|[^A-Za-z0-9_])P[0-9]/.test(txt)) m.push('Write a small p: p1, p2, ... (a capital P is not understood).');
           if (/(^|[^A-Za-z0-9])p(?![0-9A-Za-z_])/i.test(txt)) m.push('A p needs its number: p1, p2, ...');
           var open = (txt.match(/\\(/g) || []).length, close = (txt.match(/\\)/g) || []).length;
@@ -6533,7 +6611,7 @@ ui <- shinyUI(fluidPage(
         var timers = {};
         function update(el) {
           var hint = el.parentNode.querySelector('.fairy-spec-hint');
-          var m = problems(el.value || '');
+          var m = problems(window.fairyNamesToHandles ? window.fairyNamesToHandles(el.value || '') : (el.value || ''));
           if (m.length === 0) { if (hint) hint.parentNode.removeChild(hint); return; }
           if (!hint) { hint = document.createElement('div'); hint.className = 'fairy-spec-hint'; el.parentNode.appendChild(hint); }
           hint.textContent = m.join(' ');
@@ -7389,20 +7467,20 @@ ui <- shinyUI(fluidPage(
             S('Four probabilities', 'The first study has two gap sizes (big b or small s: how far a person is from the confidence they want) and two argument strengths (weak W or strong S). The four probabilities are the share of people who take the action in each of the four conditions, in this order: p1 big gap with a weak argument, p2 big gap with a strong argument, p3 small gap with a weak argument, p4 small gap with a strong argument.', function() { return [q1('.def-col--pnames')]; }, { pre: function() { return ensureProbs(4, token); }, task: names(P1, P1h), demo: typeNames(P1) }),
             hm(1, 'Prediction 1: argument strength', 'Whatever the people are like, a stronger argument can only help: with the gap fixed, the share who act cannot fall. For a big gap P_bW is at most P_bS and for a small gap P_sW is at most P_sS. With the numbering p1 to p4 that is p1 < p2 and p3 < p4.', 'p1 < p2; p3 < p4'),
             hm(2, 'Prediction 2: gap size', 'Likewise a smaller gap can only help: with weak arguments P_bW is at most P_sW and with strong arguments P_bS is at most P_sS, so p1 < p3 and p2 < p4.', 'p1 < p3; p2 < p4'),
-            hm(3, 'Prediction 3: both together', 'Both predictions hold at once, which is the intersection of the two models. As chains: p1 < p2 < p4 and p1 < p3 < p4.', 'p1 < p2 < p4; p1 < p3 < p4', { fun: 'Two modest predictions combine into one that is a lot less modest.' }),
+            hm(3, 'Prediction 3: both together', 'Both predictions hold at once, which is the intersection of the two models. As chains: p1 < p2 < p4 and p1 < p3 < p4.', 'p1 < p2 < p4; p1 < p3 < p4'),
             S('Vertices of prediction 1', 'Mike computes the minimal V-representations, the extreme cases of each prediction. They are switched on for m1 first.', function() { return [q1('#vrep_toggle_btn_1')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_1', function() { hsmVA = true; }, function() { return hsmVA; }))),
             S('Vertices of prediction 2', 'The same for m2.', function() { return [q1('#vrep_toggle_btn_2')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_2', function() { hsmVB = true; }, function() { return hsmVB; }))),
             S('Vertices of prediction 3', 'And for m3, the combination of both.', function() { return [q1('#vrep_toggle_btn_3')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_3', function() { hsmV1 = true; }, function() { return hsmV1; }))),
             S('Go', 'Go builds the H-representation of the three models, and the extreme cases of all three.', function() { return [q1('#go_inline')]; }, { task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return tabShown('V-representation') && calcIdle(); }, 120000); await sleep(800); }, function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await waitFor(function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }, 60000); await runWinClose(); } }),
             R2('H-representation', 'Nothing is redundant', 'The H-representation of each model lists its inequalities, plus the automatic bounds between 0 and 1. The supplement notes that the app confirms that none of the constraints of the predictions is redundant.', cardEls(), { demo: async function(tk) { await tourCards(3, tk); } }),
             R2('V-representation', 'Extreme cases of predictions 1 and 2', 'In the table of prediction 1 the first row is a scenario where everyone reaches the Sufficiency Threshold with a big gap, but nobody does with a small gap. Clearly, this is not permitted under HSM. But these are only the extreme cases of what follows from manipulating the argument strength, nothing else yet. In every row, going from weak to strong arguments with the gap fixed never reduces the number of people who reach the threshold. Prediction 2 works the same way for the gap size. The two tables share six rows: the predictions overlap substantially.', cardEls(), { demo: async function(tk) { await tourCards(2, tk); } }),
-            R2('V-representation', 'The six extreme cases', 'Each vertex is a pattern across the four conditions (p1 to p4): 1 means that everybody acts, 0 that nobody does. V5 is nobody, V6 is everybody. V1 is only a small gap with a strong argument. The supplement checks each of the six and finds that every one is achievable under HSM, so prediction 3 is a tight statement of what the theory implies.', function() { var p = pane(); var e = p ? p.querySelector('.model-card') : null; return [shown(e) ? e : null]; }, { fun: 'Marc checks all six patterns so that you do not have to.' }),
+            R2('V-representation', 'The six extreme cases', 'Each vertex is a pattern across the four conditions (p1 to p4): 1 means that everybody acts, 0 that nobody does. V5 is nobody, V6 is everybody. V1 is only a small gap with a strong argument. The supplement checks each of the six and finds that every one is achievable under HSM, so prediction 3 is a tight statement of what the theory implies.', function() { var p = pane(); var e = p ? p.querySelector('.model-card') : null; return [shown(e) ? e : null]; }),
             R2('Model Properties', 'How restrictive is it?', 'A quarter of all possible families of four probabilities satisfy prediction 1, and a quarter prediction 2. Only one in twelve satisfy prediction 3. So with only four conditions the largest possible Bayes factor is already 12 for prediction 3 against the unconstrained model.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 300000); await sleep(1000); parsDone1 = true; }, function() { return parsDone1; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return shown(document.getElementById('parsimony_bar_plot')); }, 60000); parsDone1 = true; },
               quiz: { q: 'Your guess: which share of all families of four probabilities satisfies prediction 3?', opts: ['1/4', '1/8', '1/12', '1/24'], ok: 2, why: 'Prediction 3 orders the four probabilities as p1 below p2 and p3, both below p4. Of the 24 orderings of four numbers, 2 fit: that is 1/12.' } }),
             S('Is prediction 3 the intersection?', 'Prediction 3 was typed as one model. If it really is what predictions 1 and 2 share, the Intersection model button must give the same polytope for m1 and m2. It is added here as a new row.', function() { return [modQ('.modal-content') || q1('#add_intersection_model')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await interDemo([1, 2], tk); } }),
             S('Go for the intersection', 'Go builds the new model too.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoInt = true; }, function() { return hsmGoInt; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoInt = true; } }),
             R2('Model Properties', 'Same volume', 'The intersection of m1 and m2 has the same volume as m3, 1/12, and the same largest possible Bayes factor, 12. So the chains of prediction 3 say exactly what the two simpler predictions say together.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 3; }, 600000); await sleep(1000); hsmParsInt = true; }, function() { return hsmParsInt; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 3; }, 600000); await sleep(1000); hsmParsInt = true; } }),
-            S('Replication as joint models', 'Now the same prediction has to hold in two populations at once, for example women and men. The Replication across labs button repeats a model over several labs. Here the base model is m3 with two labs, and joint means that the model holds in every lab on its own. Eight probabilities, one new model.', function() { return [modQ('.modal-content') || q1('#show_labs_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('joint', tk); }, fun: 'Replication, formally: the same bet twice.' }),
+            S('Replication as joint models', 'Now the same prediction has to hold in two populations at once, for example women and men. The Replication across labs button repeats a model over several labs. Here the base model is m3 with two labs, and joint means that the model holds in every lab on its own. Eight probabilities, one new model.', function() { return [modQ('.modal-content') || q1('#show_labs_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('joint', tk); } }),
             S('Substitutable parameters', 'The stricter reading: every probability of one population must also respect the order against the probabilities of the other, for example P_bW of one population is also at most P_sW of the other. In the labs window that is substitutable: the order also holds across labs.', function() { return [modQ('.modal-content') || q1('#show_labs_modal')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await unpackDemo('substitutable', tk); } }),
             S('Go for the replications', 'Go builds the models again, now with the two replicated ones.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; }, function() { return hsmGoRep; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGoRep = true; } }),
             R2('Model Properties', 'Replication and parsimony', 'The marked values show how much a design asks of the theory. One population: the largest possible Bayes factor is 12. Asking the same prediction of two populations makes it about 144 (joint) or 420 (substitutable): the theory risks much more.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 5; }, 600000); await sleep(1000); hsmParsRep = true; }, function() { return hsmParsRep; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 5; }, 600000); await sleep(1000); hsmParsRep = true; } }),
@@ -7410,12 +7488,12 @@ ui <- shinyUI(fluidPage(
             S('Nine probabilities', 'The nine probabilities are the shares who act with a big (b), medium (m) or small (s) gap and a weak (W), medium (M) or strong (S) argument, in this order: p1 bW, p2 bM, p3 bS, p4 mW, p5 mM, p6 mS, p7 sW, p8 sM, p9 sS.', function() { return [q1('.def-col--pnames')]; }, { pre: function() { return ensureProbs(9, token); }, task: names(P3, P3h), demo: typeNames(P3) }),
             hm(1, 'Three gap sizes, three argument strengths', 'Mike writes down every pairwise prediction the theory implies and lets the app find the minimal description. Within each gap size, a stronger argument never hurts. Within each argument strength, a smaller gap never hurts. That is a chain of three in every row and every column: p1 < p2 < p3, p4 < p5 < p6, p7 < p8 < p9, p1 < p4 < p7, p2 < p5 < p8 and p3 < p6 < p9.', 'p1 < p2 < p3; p4 < p5 < p6; p7 < p8 < p9; p1 < p4 < p7; p2 < p5 < p8; p3 < p6 < p9'),
             S('Go for the nine probabilities', 'Go builds the model. The app keeps only twelve of the eighteen pairwise comparisons: within each chain of three, the third comparison follows from the other two.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGo3 = true; }, function() { return hsmGo3; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 300000); await sleep(1500); hsmGo3 = true; } }),
-            R2('Model Properties', 'A single study with nine probabilities', 'The largest possible Bayes factor against the unconstrained model is about 8,600, almost 60 times larger than the 144 of the replication. One study with three gap sizes and three argument strengths puts far more pressure on HSM than the replication of the small study does.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 600000); await sleep(1000); hsmPars3 = true; }, function() { return hsmPars3; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 600000); await sleep(1000); hsmPars3 = true; }, fun: 'Replication crisis meets theory crisis.', sparkle: true }),
+            R2('Model Properties', 'A single study with nine probabilities', 'The largest possible Bayes factor against the unconstrained model is about 8,600, almost 60 times larger than the 144 of the replication. One study with three gap sizes and three argument strengths puts far more pressure on HSM than the replication of the small study does.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 600000); await sleep(1000); hsmPars3 = true; }, function() { return hsmPars3; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 600000); await sleep(1000); hsmPars3 = true; }, sparkle: true }),
             freshStep('A second question: cues', 'The second part asks what happens to the cues of a message: congruent with the conclusion (c), incongruent (i) or absent (n). Arguments are weak (W) or strong (S) as before. Gap size is dropped. The next step clears the app again for the six probabilities.'),
             S('Six probabilities', 'The six probabilities are the shares who act with incongruent cues (i), no cues (n) and congruent cues (c), each with weak (W) and with strong (S) arguments, in this order: p1 iW, p2 nW, p3 cW, p4 iS, p5 nS, p6 cS.', function() { return [q1('.def-col--pnames')]; }, { pre: function() { return ensureProbs(6, token); }, task: names(P2, P2h), demo: typeNames(P2) }),
-            hm(1, 'The Override model', 'The Override Hypothesis: people who think hard ignore cues that disagree with the conclusion. So incongruent cues behave exactly like no cues: P_iW = P_nW and P_iS = P_nS. Congruent cues and strong arguments can only help. In the app: p1 = p2 < p3 < p6 and p2 < p4 = p5 < p6.', 'p1 = p2 < p3 < p6; p2 < p4 = p5 < p6', { fun: 'Greta has seen it all and ignores the cue.' }),
+            hm(1, 'The Override model', 'The Override Hypothesis: people who think hard ignore cues that disagree with the conclusion. So incongruent cues behave exactly like no cues: P_iW = P_nW and P_iS = P_nS. Congruent cues and strong arguments can only help. In the app: p1 = p2 < p3 < p6 and p2 < p4 = p5 < p6.', 'p1 = p2 < p3 < p6; p2 < p4 = p5 < p6'),
             hm(2, 'The Trade-off model', 'The softer version: incongruent cues take away some, not all, of the effect of an argument. Every equality of the Override model becomes an inequality, and a few more orderings have to be added so that nothing is left undecided: p1 < p2 < p3 < p6, p1 < p4 < p5 < p6 and p2 < p5.', 'p1 < p2 < p3 < p6; p1 < p4 < p5 < p6; p2 < p5'),
-            hm(3, 'Take-the-best', 'A competing theory with other building blocks: if the cues decide, take the action without reading the arguments. Incongruent cues mean no action, and with no cues or congruent cues everybody acts, whatever the arguments: p1 = p4 = 0 and p2 = p3 = p5 = p6 = 1.', 'p1 = p4 = 0; p2 = p3 = p5 = p6 = 1', { fun: 'A deterministic model: either everybody does it or nobody.' }),
+            hm(3, 'Take-the-best', 'A competing theory with other building blocks: if the cues decide, take the action without reading the arguments. Incongruent cues mean no action, and with no cues or congruent cues everybody acts, whatever the arguments: p1 = p4 = 0 and p2 = p3 = p5 = p6 = 1.', 'p1 = p4 = 0; p2 = p3 = p5 = p6 = 1'),
             S('Vertices of the Override model', 'The six extreme cases of the Override model are switched on for m1.', function() { return [q1('#vrep_toggle_btn_1')]; }, Object.assign({ pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300 }, vOn('vrep_toggle_btn_1', function() { hsmV2 = true; }, function() { return hsmV2; }))),
             S('Go', 'Go builds the models.', function() { return [q1('#go_inline')]; }, { task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return tabShown('V-representation') && calcIdle(); }, 120000); await sleep(800); }, function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await waitFor(function() { return tabShown('V-representation') && tabShown('Plot Edge Cases'); }, 60000); await runWinClose(); } }),
             R2('H-representation', 'Equalities in the H-representation', 'The Override model has two equalities, the Trade-off model none, and Take-the-best six: a model that fixes every probability.', cardEls(), { demo: async function(tk) { await tourCards(3, tk); } }),
@@ -7423,7 +7501,7 @@ ui <- shinyUI(fluidPage(
             R2('Model Properties', 'Volume zero, no limit', 'The Override model and Take-the-best contain equalities, so their volume is zero and there is no upper limit for the Bayes factor in their favour (and none against them). The Trade-off model has a volume and a largest possible Bayes factor of about 144. The Override model is nested in the Trade-off model.', function() { return [inPane('#go_inline_pars')]; }, { tasks: [tabTask('Model Properties'), goTask('go_inline_pars', async function() { await sleep(2500); await waitFor(function() { return calcIdle() && parsRows() > 0; }, 300000); await sleep(1000); parsDone2 = true; }, function() { return parsDone2; })], demo: async function(tk) { await cclick(document.getElementById('go_inline_pars')); await waitFor(function() { return shown(document.getElementById('parsimony_bar_plot')); }, 60000); parsDone2 = true; } }),
             S('A mixture of both', 'Could a mixture of Override and Take-the-best, where some people follow one and the rest the other, protect HSM from falsification? Mathematically, the mixture is the set of all patterns that blend the two models: its vertices are the vertices of both, and everything in between belongs to it. The Mixture model button does this for m1 and m3.', function() { return [modQ('.modal-content') || q1('#add_mixture_model')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, demo: async function(tk) { await mixDemo([1, 3], tk); } }),
             S('Go for the mixture', 'Go builds the mixture too.', function() { return [q1('#go_inline')]; }, { pre: async function() { await closeModalPtr(); return tabC('Input'); }, wait: 300, skipPreInTry: true, task: goTask('go_inline', async function() { await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGo2 = true; }, function() { return hsmGo2; }), demo: async function(tk) { await cclick(document.getElementById('go_inline')); await sleep(2500); await waitFor(function() { return calcIdle(); }, 120000); await sleep(1500); hsmGo2 = true; } }),
-            R2('H-representation', 'The mixture model', 'The mixture still contains an equality (P_nW + P_iS = P_iW + P_nS), so its volume is zero too. Evidence in its favour has no theoretical limit with only six probabilities, and neither has evidence against it. Override and Take-the-best are nested in it. A mixture does not make a theory immune: it can still be refuted.', function() { var p = pane(); var l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; return l.length ? [l[l.length - 1]] : []; }, { fun: 'Mixtures are sneaky, but equalities keep them honest.' }),
+            R2('H-representation', 'The mixture model', 'The mixture still contains an equality (P_nW + P_iS = P_iW + P_nS), so its volume is zero too. Evidence in its favour has no theoretical limit with only six probabilities, and neither has evidence against it. Override and Take-the-best are nested in it. A mixture does not make a theory immune: it can still be refuted.', function() { var p = pane(); var l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : []; return l.length ? [l[l.length - 1]] : []; }),
             S('What to take away', 'A verbal theory became order constraints that follow from a few things that must hold for every person. The app then showed what the theory allows (vertices as extreme cases), how restrictive it is (volume and largest possible Bayes factor), how much a design asks of it (replication against a richer study) and how competing readings relate (nesting, equalities, a mixture). Next you can formalize a theory of your own the same way: write down what must hold for every single person, type the constraints, and look at the volume. The Guide on the website has all inputs to copy, with the figure and the numbers of the supplement.', function() { return []; }, { last: true, noexample: true })
           ];
           function exh(title, o) { H.forEach(function(x) { if (x.title === title) { for (var k in o) { x[k] = o[k]; } } }); }
@@ -7436,23 +7514,9 @@ ui <- shinyUI(fluidPage(
           exh('Replication and parsimony', { markNote: 'volume and largest possible Bayes factor of the two replicated models', marks: function() { return [tcell(ptb(), /joint/, /^\\s*Volume/), tcell(ptb(), /joint/, /Max BF/), tcell(ptb(), /substitutable/, /^\\s*Volume/), tcell(ptb(), /substitutable/, /Max BF/)]; } });
           exh('Volume zero, no limit', { markNote: 'the largest possible Bayes factors: infinity means no upper limit', marks: function() { return tcol(ptb(), /Max BF/); } });
           exh('Nothing is redundant', { text: 'Mike confirms that none of the constraints of the predictions is redundant. The minimal H-representation of each model only adds constraints that guarantee that P_bW, P_bS, P_sW and P_sS are well-defined Bernoulli parameters, between 0 and 1.' });
-          exh('Extreme cases of predictions 1 and 2', { markNote: 'the first row of prediction 1: everyone acts with a big gap, nobody with a small gap', marks: function() { var c = vcard(); var r = c ? [].filter.call(c.querySelectorAll('tbody tr'), shown) : []; return r.length ? [r[0]] : []; }, fun: 'Everybody acts with a big gap and nobody with a small one? Not in this theory.' });
+          exh('Extreme cases of predictions 1 and 2', { markNote: 'the first row of prediction 1: everyone acts with a big gap, nobody with a small gap', marks: function() { var c = vcard(); var r = c ? [].filter.call(c.querySelectorAll('tbody tr'), shown) : []; return r.length ? [r[0]] : []; } });
           exh('A single study with nine probabilities', { markNote: 'the largest possible Bayes factor of the 3 x 3 model', marks: function() { return tcol(ptb(), /Max BF/); } });
-          // a little life: topic-relevant jokes and a few sparkles
-          var FUN = {
-            'A real theory: the Heuristic-Systematic Model': 'The fairy read the handbook chapter so that you do not have to.',
-            'The theory in short': 'The Least-effort Principle: even the fairy approves.',
-            'Eight people': 'Claude and Frank never get there. Not every wish comes true, not even for a fairy.',
-            'Where the predictions come from': 'Nobody can measure the bars, so the theory is tested on who acts. Detective work.',
-            'Four probabilities': 'Four conditions, four probabilities: the subscripts do the heavy lifting.',
-            'Prediction 1: argument strength': 'A stronger argument never hurts. (In comment sections, results may vary.)',
-            'Prediction 2: gap size': 'Closing a gap only ever helps. Ask any bridge builder.',
-            'How restrictive is it?': 'A quarter, a quarter, one twelfth: every prediction makes the theory pickier.',
-            'Is prediction 3 the intersection?': 'Trust, but verify: the fairy checks it by hand, so to speak.',
-            'The Trade-off model': 'The cue takes a cut, the argument keeps the rest.',
-            'What to take away': 'Bold theories, honest volumes. The fairy tips her wand.'
-          };
-          H.forEach(function(x) { if (FUN[x.title] && !x.fun) { x.fun = FUN[x.title]; } });
+          // a few sparkles
           ['Prediction 3: both together', 'How restrictive is it?', 'The mixture model', 'What to take away'].forEach(function(t) { exh(t, { sparkle: true }); });
           function eqRows(card) { return card ? [].filter.call(card.querySelectorAll('tbody tr'), function(r) { return shown(r) && /=/.test(r.textContent) && !/\\u2264|\\u2265|<|>/.test(r.textContent); }) : []; }
           exh('Equalities in the H-representation', { markNote: 'the badge and the equality lines of the card in view', marks: function() { var p = pane(), l = p ? [].filter.call(p.querySelectorAll('.model-card'), shown) : [], c = hsmFocus >= 0 ? l[hsmFocus] : l[0]; return [badgeIn(c)].concat(eqRows(c)); } });
@@ -7705,7 +7769,6 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           if (st.marks && st.markNote) { var mnn = document.createElement('p'); mnn.id = 'fairy-tour-marknote'; mnn.className = 'fairy-tour-marknote'; mnn.style.display = 'none'; var msw = document.createElement('span'); msw.className = 'fairy-tour-marksw'; mnn.appendChild(msw); mnn.appendChild(document.createTextNode(typeof st.markNote === 'function' ? st.markNote() : 'Framed in orange: ' + st.markNote)); card.appendChild(mnn); }
           if (st.img) { var im = document.createElement('img'); im.src = st.img; im.className = 'fairy-tour-img'; im.alt = st.imgAlt || ''; im.title = 'Click to enlarge'; im.style.cursor = 'zoom-in'; im.addEventListener('click', function(ev) { ev.stopPropagation(); im.classList.toggle('zoom'); im.style.cursor = im.classList.contains('zoom') ? 'zoom-out' : 'zoom-in'; }); im.addEventListener('load', function() { place(); }); card.classList.add('fairy-tour-wide'); card.appendChild(im); }
           var isLast = isLastStep(st);
-          if (st.fun && steps.kind === 'hsm') { var fu0 = document.createElement('p'); fu0.className = 'fairy-tour-fun'; fu0.textContent = st.fun; card.appendChild(fu0); }
           if (st.sparkle && steps.kind === 'hsm') { setTimeout(sparkle, 450); }
           if (extras && isTutKind()) {
             if (st.quiz) {
@@ -7951,7 +8014,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
         function hint(box) {
           var host = box.parentNode, el = host.querySelector(':scope > .fairy-conflict-hint');
           var shared = document.getElementById('add_for_all_models');
-          var msgs = conflicts((box.value || '') + ';' + (shared ? shared.value : ''));
+          var msgs = conflicts((function(t) { return window.fairyNamesToHandles ? window.fairyNamesToHandles(t) : t; })((box.value || '') + ';' + (shared ? shared.value : '')));
           if (!msgs.length) { if (el) el.remove(); return; }
           if (!el) {
             el = document.createElement('div'); el.className = 'fairy-conflict-hint'; el.setAttribute('role', 'status');
@@ -8896,7 +8959,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
       mainPanel(
         width = 12,
         shinyBS::bsTooltip("textbox_ui_rel",
-          'Write linear in/equalities using +, -, *, /, parentheses, fractional and decimal numbers, p1, p2, p3, and &lt;, &gt;, =. Separate constraints with ";" such as "p1 &lt; p2; p2 &lt; p3".<br><br>"{p1,p2} &lt; {p3,3*p4}" is a shortcut for "p1 &lt; p3; p1 &lt; 3 * p4; p2 &lt; p3; p2 &lt; 3*p4".',
+          'Write linear in/equalities using +, -, *, /, parentheses, fractional and decimal numbers, p1, p2, p3 (or the names of the probabilities), and &lt;, &gt;, =. Separate constraints with ";" such as "p1 &lt; p2; p2 &lt; p3".<br><br>"{p1,p2} &lt; {p3,3*p4}" is a shortcut for "p1 &lt; p3; p1 &lt; 3 * p4; p2 &lt; p3; p2 &lt; 3*p4".',
           placement = "top", trigger = "hover"
         ),
         # Same syntax help, on the Shared Model Specification box
@@ -8904,7 +8967,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
         # dynamic one like textin_relations_i, so it can be targeted
         # directly rather than through textbox_ui_rel's wrapper).
         shinyBS::bsTooltip("add_for_all_models",
-          'Write linear in/equalities using +, -, *, /, parentheses, fractional and decimal numbers, p1, p2, p3, and &lt;, &gt;, =. Separate constraints with ";" such as "p1 &lt; p2; p2 &lt; p3".<br><br>"{p1,p2} &lt; {p3,3*p4}" is a shortcut for "p1 &lt; p3; p1 &lt; 3 * p4; p2 &lt; p3; p2 &lt; 3*p4".',
+          'Write linear in/equalities using +, -, *, /, parentheses, fractional and decimal numbers, p1, p2, p3 (or the names of the probabilities), and &lt;, &gt;, =. Separate constraints with ";" such as "p1 &lt; p2; p2 &lt; p3".<br><br>"{p1,p2} &lt; {p3,3*p4}" is a shortcut for "p1 &lt; p3; p1 &lt; 3 * p4; p2 &lt; p3; p2 &lt; 3*p4".',
           placement = "top", trigger = "hover"
         ),
         shinyBS::bsTooltip(
@@ -11844,7 +11907,7 @@ server <- shinyServer(function(input, output, session) {
     nm <- vapply(seq_len(n), function(i) isolate(input[[paste0("textin_relations_name", i)]]) %||% paste0("m", i), character(1))
     idx <- which(nm == model_name)[1]
     if (is.na(idx)) return(NULL)
-    spec <- paste(isolate(input[[paste0("textin_relations_", idx)]]) %||% "", isolate(input[["add_for_all_models"]]) %||% "", sep = ";")
+    spec <- isolate(names_to_handles(paste(input[[paste0("textin_relations_", idx)]] %||% "", input[["add_for_all_models"]] %||% "", sep = ";")))
     spec <- gsub("\u2265", ">=", gsub("\u2264", "<=", spec, fixed = TRUE), fixed = TRUE)
     # one flag per "=" sign of the text (also the one inside >= and <=): "1" when that equality is approximate
     eq_flags <- strsplit(equality_flags_str(spec, isolate(equality_tolerances_reactive$value[[as.character(idx)]])), ",", fixed = TRUE)[[1]]
@@ -11907,7 +11970,7 @@ server <- shinyServer(function(input, output, session) {
     nm <- vapply(seq_len(n), function(i) isolate(input[[paste0("textin_relations_name", i)]]) %||% paste0("m", i), character(1))
     idx <- which(nm == model_name)[1]
     if (is.na(idx)) return(list())
-    spec <- paste(isolate(input[["add_for_all_models"]]) %||% "", isolate(input[[paste0("textin_relations_", idx)]]) %||% "", sep = ";")
+    spec <- isolate(names_to_handles(paste(input[["add_for_all_models"]] %||% "", input[[paste0("textin_relations_", idx)]] %||% "", sep = ";")))
     spec <- gsub("\u2265", ">=", gsub("\u2264", "<=", spec, fixed = TRUE), fixed = TRUE)
     num_of <- function(x) {
       x <- trimws(x)
@@ -11938,7 +12001,7 @@ server <- shinyServer(function(input, output, session) {
     nm <- vapply(seq_len(n), function(i) isolate(input[[paste0("textin_relations_name", i)]]) %||% paste0("m", i), character(1))
     idx <- which(nm == model_name)[1]
     if (is.na(idx)) return(list(sums = list(), others = list()))
-    spec <- paste(isolate(input[["add_for_all_models"]]) %||% "", isolate(input[[paste0("textin_relations_", idx)]]) %||% "", sep = ";")
+    spec <- isolate(names_to_handles(paste(input[["add_for_all_models"]] %||% "", input[[paste0("textin_relations_", idx)]] %||% "", sep = ";")))
     spec <- gsub("\u2265", ">=", gsub("\u2264", "<=", spec, fixed = TRUE), fixed = TRUE)
     num_of <- function(x) {
       if (!grepl("^[0-9]*\\.?[0-9]+(/[0-9]*\\.?[0-9]+)?$", x)) return(NA_real_)
@@ -14406,7 +14469,7 @@ server <- shinyServer(function(input, output, session) {
     n_m <- as.integer(isolate(counter_input$n))
     n_p <- as.integer(isolate(counter$n))
     list(
-      relations     = unlist(lapply(seq_len(n_m), function(i) isolate(input[[paste0("textin_relations_", i)]]))),
+      relations     = unlist(lapply(seq_len(n_m), function(i) isolate(names_to_handles(input[[paste0("textin_relations_", i)]])))),
       # A probability's own NAME is a real part of the model — it's
       # literally h_base's column name (see build_items_h_core), and a
       # repeated-items spec keys param_factors/eps_per_param by it too.
@@ -14433,7 +14496,7 @@ server <- shinyServer(function(input, output, session) {
       # recompute logic downstream was wrong, but because it never even
       # ran.
       model_names   = unlist(lapply(seq_len(n_m), function(i) isolate(input[[paste0("textin_relations_name", i)]]))),
-      shared        = isolate(input$add_for_all_models),
+      shared        = isolate(names_to_handles(input$add_for_all_models)),
       n_p           = n_p,
       n_m           = n_m,
       approx        = isolate(equality_tolerances_reactive$value),
@@ -14466,8 +14529,8 @@ server <- shinyServer(function(input, output, session) {
     n_m <- as.integer(v(counter_input$n))
     n_p <- as.integer(v(counter$n))
     list(
-      relations     = unlist(lapply(seq_len(n_m), function(i) v(input[[paste0("textin_relations_", i)]]))),
-      shared        = v(input$add_for_all_models),
+      relations     = unlist(lapply(seq_len(n_m), function(i) v(names_to_handles(input[[paste0("textin_relations_", i)]])))),
+      shared        = v(names_to_handles(input$add_for_all_models)),
       n_p           = n_p,
       n_m           = n_m,
       approx        = v(equality_tolerances_reactive$value),
@@ -14510,7 +14573,7 @@ server <- shinyServer(function(input, output, session) {
       n_m <- as.integer(counter_input$n)
       n_p <- as.integer(counter$n)
       current <- list(
-        relations     = unlist(lapply(seq_len(n_m), function(i) input[[paste0("textin_relations_", i)]])),
+        relations     = unlist(lapply(seq_len(n_m), function(i) names_to_handles(input[[paste0("textin_relations_", i)]]))),
         p_names       = unlist(lapply(seq_len(n_p), function(i) input[[paste0("textin_name_", i)]])),
         # Must mirror make_snapshot()'s own model_names field exactly
         # (same fields, same order) — this "current" list is compared
@@ -14521,7 +14584,7 @@ server <- shinyServer(function(input, output, session) {
         # make_snapshot() without adding it here too left Go blinking
         # stale constantly, even right after a fresh Go run.
         model_names   = unlist(lapply(seq_len(n_m), function(i) input[[paste0("textin_relations_name", i)]])),
-        shared        = input$add_for_all_models,
+        shared        = names_to_handles(input$add_for_all_models),
         n_p           = n_p,
         n_m           = n_m,
         approx        = equality_tolerances_reactive$value,
@@ -16131,6 +16194,37 @@ server <- shinyServer(function(input, output, session) {
   # handler's mytable_input construction), so it must stay literal ">"/"<".
   # An earlier version of this baked ≥/≤ into it for display,
   # which silently broke computation — do not reintroduce that here.
+  # The constraint text may use the NAMES of the probabilities (as typed on the Input tab) instead of p1, p2, ...: they are
+  # turned into p1, p2, ... here, before anything parses the text, so everything downstream keeps working with the p handles.
+  # A name counts as a whole word (a name is not found inside a longer word or inside a longer name), a name with spaces may be
+  # written with underscores, and curly braces of a name may be left out (P_{nW} as P_nW). Not translated: a name that looks
+  # like a handle itself (p2), a name without a letter (it could be a number), and a text that stands for two probabilities.
+  names_to_handles <- function(s, nm = NULL) {
+    if (is.null(s) || length(s) == 0) return(s)
+    if (is.null(nm)) {
+      n <- counter$n
+      if (is.null(n) || is.na(n) || n < 1) return(s)
+      nm <- vapply(seq_len(n), function(i) trimws(as.character(input[[paste0("textin_name_", i)]] %||% "")[1]), character(1))
+    }
+    keys <- character(); vals <- character()
+    for (i in seq_along(nm)) {
+      v <- unique(c(nm[i], gsub(" ", "_", nm[i], fixed = TRUE), gsub("[{}]", "", nm[i]), gsub("[{}]", "", gsub(" ", "_", nm[i], fixed = TRUE))))
+      v <- v[!is.na(v) & nzchar(v) & !grepl("^p[0-9]+$", v) & grepl("[[:alpha:]\\\\]", v)]
+      keys <- c(keys, v); vals <- c(vals, rep(paste0("p", i), length(v)))
+    }
+    if (length(keys) == 0) return(s)
+    bad <- unique(keys[vapply(seq_along(keys), function(k) length(unique(vals[keys == keys[k]])) > 1, logical(1))])
+    keep <- !(keys %in% bad) & !duplicated(keys)
+    keys <- keys[keep]; vals <- vals[keep]
+    o <- order(-nchar(keys)); keys <- keys[o]; vals <- vals[o]
+    out <- s
+    for (k in seq_along(keys)) {
+      esc <- gsub("([][{}()\\\\^$.|?*+-])", "\\\\\\1", keys[k])
+      out <- gsub(paste0("(*UCP)(?<![[:alnum:]_\\\\])", esc, "(?![[:alnum:]_])"), vals[k], out, perl = TRUE)
+    }
+    out
+  }
+
   join_specs <- function(a, b) {
     a <- paste(a, collapse = "")
     b <- paste(b, collapse = "")
@@ -16147,7 +16241,7 @@ server <- shinyServer(function(input, output, session) {
     specs <- lapply(seq_len(n), function(i) input[[paste0("textin_relations_", i)]])
     for (i in seq_len(n)) {
       updateTextAreaInput(session, paste0("textin_relations_complete_", i),
-        value = expand_equality_chains(join_specs(specs[[i]], shared)))
+        value = expand_equality_chains(names_to_handles(join_specs(specs[[i]], shared))))
     }
   })
 
@@ -16267,7 +16361,7 @@ server <- shinyServer(function(input, output, session) {
   # models' unique specs (never their shared spec, which already applies
   # automatically anyway).
   unique_model_tol_slice <- function(src_idx) {
-    spec <- input[[paste0("textin_relations_", src_idx)]] %||% ""
+    spec <- names_to_handles(input[[paste0("textin_relations_", src_idx)]] %||% "")
     raw_clauses <- trimws(unlist(strsplit(spec, ";")))
     raw_clauses <- raw_clauses[nzchar(raw_clauses)]
     # Chain-expand — see expand_clause_to_rows's own comment — so this
@@ -16289,7 +16383,7 @@ server <- shinyServer(function(input, output, session) {
   combine_source_tols <- function(src_idx) {
     keys <- character(0); tols <- numeric(0)
     for (sidx in src_idx) {
-      rows <- spec_eq_rows(input[[paste0("textin_relations_", sidx)]] %||% "")
+      rows <- spec_eq_rows(names_to_handles(input[[paste0("textin_relations_", sidx)]] %||% ""))
       if (length(rows) == 0) next
       tv <- unique_model_tol_slice(sidx)
       kk <- vapply(rows, eq_row_key, character(1), USE.NAMES = FALSE)
@@ -16500,7 +16594,7 @@ server <- shinyServer(function(input, output, session) {
               # anything already sitting in the DOM since the underlying
               # spec text itself didn't change.
               equality_tolerances_reactive$value[[as.character(ii)]]
-              ineq_words(join_specs(input[[paste0("textin_relations_", ii)]], input$add_for_all_models))
+              ineq_words(names_to_handles(join_specs(input[[paste0("textin_relations_", ii)]], input$add_for_all_models)))
             })
 
             # Comma-separated 1/0 flags, one per "=" clause (in the same
@@ -16512,7 +16606,7 @@ server <- shinyServer(function(input, output, session) {
             # channel to the client, never shown itself.
             flags_id <- paste0("eq_approx_flags_", ii)
             output[[flags_id]] <- renderText({
-              spec <- join_specs(input[[paste0("textin_relations_", ii)]], input$add_for_all_models)
+              spec <- names_to_handles(join_specs(input[[paste0("textin_relations_", ii)]], input$add_for_all_models))
               equality_flags_str(spec, equality_tolerances_reactive$value[[as.character(ii)]], neighbours = FALSE)
             })
             # This output lives in a display:none wrapper (it's a pure
@@ -16532,7 +16626,7 @@ server <- shinyServer(function(input, output, session) {
             # separate storage needed, just a shorter clause list.
             flags_unique_id <- paste0("eq_approx_flags_unique_", ii)
             output[[flags_unique_id]] <- renderText({
-              equality_flags_str(input[[paste0("textin_relations_", ii)]], equality_tolerances_reactive$value[[as.character(ii)]])
+              equality_flags_str(names_to_handles(input[[paste0("textin_relations_", ii)]]), equality_tolerances_reactive$value[[as.character(ii)]])
             })
             outputOptions(output, flags_unique_id, suspendWhenHidden = FALSE)
 
@@ -16592,7 +16686,12 @@ server <- shinyServer(function(input, output, session) {
             # equalities lives next to Model Name now, alongside the
             # delete button — see textboxes_relations_name().)
             # Header shown once, above the first model only.
-            if (i == 1) tags$label(spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones. You cannot edit it here.", NULL), class = "control-label"),
+            if (i == 1) tags$label(
+              tags$span(id = "fairy_spec_view", class = "fairy-spec-view",
+                tags$span(role = "button", `data-v` = "p", title = "As understood, with p1, p2, ...", "p1"),
+                tags$span(role = "button", `data-v` = "names", title = "As understood, with the names of the probabilities", "Names"),
+                tags$span(role = "button", `data-v` = "typed", title = "Exactly as typed", "Typed")),
+              spec_label_info("Model Specification", "The complete model that is computed: your own constraints plus the shared ones, as the app understands them. You cannot edit it here. In the constraints you can write p1, p2, ... or the names of the probabilities; the switch on the right shows this text with p1, p2, ..., with the names, or exactly as typed.", NULL), class = "control-label"),
             # Outer div is a hard overflow:hidden boundary at the fixed
             # box size — see .fairy-model-spec-outer's own comment for why
             # (a Safari-specific scrollbar-space quirk).
