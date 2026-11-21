@@ -4239,13 +4239,15 @@ ui <- shinyUI(fluidPage(
               ov.style.padding = cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft; ov.style.fontSize = cs.fontSize;
               ov.style.color = ta._fairyColor || 'inherit';
               if (ov._t === t && ov.style.display === 'flex') return;
+              var cache = window.__fairyNameCache = window.__fairyNameCache || {};
+              if (cache[t]) { ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = cache[t]; ov.style.display = 'flex'; ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide'); return; }
               ov._t = t; ov.className = 'fairy-name-render'; ov.innerHTML = '<span>' + BS + '(' + esc(t) + BS + ')</span>';
               ov.style.display = 'flex'; ov.style.visibility = 'hidden';
               if (window.MathJax && MathJax.Hub) {
                 MathJax.Hub.Queue(['Typeset', MathJax.Hub, ov], function() {
                   if (ov._t !== t) return;
                   ov.style.visibility = 'visible'; ta.classList.add('fairy-name-hide');
-                  var mj = ov.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : ''; if (ov.querySelector('.MathJax_Error') || (mj && (rt.indexOf('Math Processing Error') >= 0 || rt.indexOf(BS) >= 0 || rt.indexOf('{') >= 0))) { ov.className = 'fairy-name-render fairy-name-error'; ov.textContent = t; }
+                  var mj = ov.querySelector('.MathJax'), rt = mj ? (mj.textContent || '') : ''; if (ov.querySelector('.MathJax_Error') || (mj && (rt.indexOf('Math Processing Error') >= 0 || rt.indexOf(BS) >= 0 || rt.indexOf('{') >= 0))) { ov.className = 'fairy-name-render fairy-name-error'; ov.textContent = t; } else if (mj) { var cp = ov.cloneNode(true); cp.querySelectorAll('script,.MathJax_Preview').forEach(function(e) { e.remove(); }); cp.querySelectorAll('[id]').forEach(function(e) { e.removeAttribute('id'); }); window.__fairyNameCache = window.__fairyNameCache || {}; window.__fairyNameCache[t] = cp.innerHTML; }
                 });
               }
             }
@@ -4253,6 +4255,15 @@ ui <- shinyUI(fluidPage(
             document.addEventListener('focusin', function(e) { if (isName(e.target)) refreshName(e.target); });
             document.addEventListener('focusout', function(e) { var ta = e.target; if (isName(ta)) setTimeout(function() { refreshName(ta); }, 0); });
             setInterval(function() { document.querySelectorAll('.def-header--pnames textarea[id^=textin_name_]').forEach(refreshName); }, 700);
+            // new name fields (the number of probabilities changed) are typeset at once, not at the next check
+            new MutationObserver(function(muts) {
+              var todo = [];
+              muts.forEach(function(m) { m.addedNodes.forEach(function(n) {
+                if (n.nodeType !== 1) return;
+                if (isName(n)) todo.push(n); else if (n.querySelectorAll) n.querySelectorAll('textarea[id^=textin_name_]').forEach(function(t) { todo.push(t); });
+              }); });
+              if (todo.length) requestAnimationFrame(function() { todo.forEach(refreshName); });
+            }).observe(document.body, { childList: true, subtree: true });
           })();
 
           $(document).on('click', '.fairy-expand-btn', function(e) {
