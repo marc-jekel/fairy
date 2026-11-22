@@ -128,7 +128,7 @@ test_that("Table 3: relationships between the models", {
   expect_equal(unname(cmp$dim["M5"]), 1)
 })
 
-test_that("Figure 3: two rectangles, their overlap, and a line segment", {
+test_that("Figure 5: two rectangles, their overlap, and a line segment", {
   I   <- fairy_h("p1 < .5; p2 > .25; p2 < .75", n_p = 2)
   II  <- fairy_h("p1 > .3; p1 < .7; p2 > .5", n_p = 2)
   III <- fairy_intersect(I, II)

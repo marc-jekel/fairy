@@ -1,0 +1,7 @@
+"model","dim","vertices","inequalities","equalities","max_bf","type"
+"Model 4",6,7,7,12,NA,"identical"
+"Model 4",18,343,21,0,373248000,"joint"
+"Model 4",18,43,51,0,213770262992.499,"substitutable"
+"Model 9",6,7,7,12,NA,"identical"
+"Model 9",18,343,21,0,373248000,"joint"
+"Model 9",18,43,51,0,156529775514.569,"substitutable"

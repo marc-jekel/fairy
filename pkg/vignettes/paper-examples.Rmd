@@ -182,11 +182,11 @@ nrow(fairy_vertices(m$M10))
 
 Out of the 2^6 = 64 corners of the unit cube, only 12 are allowed, so the mixture model is falsifiable.
 
-## Parsimony (Figure 3)
+## Parsimony (Figure 5)
 
 The parsimony of a model is its volume inside the unit cube of all conceivable families
 of Binomial parameters. The inverse of the volume is the largest Bayes factor
-the model can reach against the unconstrained model (uniform prior). Figure 3 of the paper
+the model can reach against the unconstrained model (uniform prior). Figure 5 of the paper
 has two rectangles, their overlap and a line segment:
 
 ```{r figure3}
