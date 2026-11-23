@@ -6772,6 +6772,23 @@ ui <- shinyUI(fluidPage(
           window.fairyShowBusyCard('Drawing the results ...');
           requestAnimationFrame(function() { setTimeout(function() { a.__fairyGo = true; try { a.click(); } finally { a.__fairyGo = false; } }, 40); });
         }, true);
+        // lazy typesetting of the cards of the H-representation: a card marked fairy-lazy-math is typeset when it comes (almost) into view
+        (function() {
+          if (!window.jQuery) return;
+          var io = null;
+          function typeset(el) {
+            el.classList.remove('tex2jax_ignore'); el.classList.remove('fairy-lazy-math');
+            if (window.MathJax && MathJax.Hub) { MathJax.Hub.Queue(['Typeset', MathJax.Hub, el], function() { try { window.dispatchEvent(new Event('resize')); } catch (er) {} }); }
+          }
+          function scan() {
+            var l = document.querySelectorAll('.fairy-lazy-math'), i;
+            if (!l.length) return;
+            if (!('IntersectionObserver' in window)) { for (i = 0; i !== l.length; i++) typeset(l[i]); return; }
+            if (!io) io = new IntersectionObserver(function(es) { es.forEach(function(e) { if (e.isIntersecting) { io.unobserve(e.target); typeset(e.target); } }); }, { rootMargin: '700px 0px' });
+            for (i = 0; i !== l.length; i++) { if (!l[i].__fzObserved) { l[i].__fzObserved = true; io.observe(l[i]); } }
+          }
+          jQuery(document).on('shiny:value shiny:recalculated shown.bs.tab', function() { setTimeout(scan, 60); setTimeout(scan, 600); });
+        })();
         // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
         // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
         var big = null;
@@ -21621,7 +21638,8 @@ server <- shinyServer(function(input, output, session) {
           class = "fairy-h-cards-wrap",
           withMathJax(
             lapply(seq_along(equation_all_total), function(i) {
-              div(class = "model-card", helpText(HTML(equation_all_total[i])))
+              # from the third card on, the formulas are typeset only when the card comes (almost) into view (see fairy-lazy-math in the page script): typesetting every card at once takes minutes for large inputs
+              div(class = if (i > 2) "model-card fairy-lazy-math tex2jax_ignore" else "model-card", helpText(HTML(equation_all_total[i])))
             })
           ),
           if (length(disjoint_pairs) > 0) {
