@@ -6781,7 +6781,8 @@ ui <- shinyUI(fluidPage(
                 document.body.appendChild(big);
               }
               // Calculating only after Go (the small Running note is up then); opening a tab or a model only draws what is already there
-              var ti = big.querySelector('.fairy-busy-title'), want = document.getElementById('fairy-running-note') ? 'Calculating and drawing the results ...' : 'Drawing the results ...';
+              var ti = big.querySelector('.fairy-busy-title'), at = document.querySelector('ul.nav li.active > a[data-toggle=tab]'), onInput = !!at && /^\\s*Input\\s*$/.test(at.textContent),
+                  want = document.getElementById('fairy-running-note') ? 'Calculating and drawing the results ...' : (document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...';
               if (ti && ti.textContent !== want) ti.textContent = want;
               var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - busySince) / 1000) + ' s';
             }
