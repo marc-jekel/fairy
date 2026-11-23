@@ -6751,13 +6751,14 @@ ui <- shinyUI(fluidPage(
           var b = e.target.closest && e.target.closest('.fairy-h-more-btn'); if (!b) return;
           var bar = b.closest('.fairy-h-more-bar'); if (!bar || !window.Shiny) return;
           var cur = parseInt(bar.getAttribute('data-page'), 10) || 0, page = b.classList.contains('fairy-h-prev') ? cur - 1 : cur + 1;
+          (window.__fairyHBar = window.__fairyHBar || {})[bar.getAttribute('data-key')] = bar;   // the bar that was clicked (the card can also be shown enlarged, as a copy)
           bar.__top0 = bar.getBoundingClientRect().top;   // where the buttons are in the window: they stay there after the rows are replaced
           [].forEach.call(bar.querySelectorAll('.fairy-h-more-btn'), function(x) { x.disabled = true; });
           Shiny.setInputValue('h_more_req', { key: bar.getAttribute('data-key'), n: parseInt(bar.getAttribute('data-chunk'), 10) || 60, page: page, nonce: Date.now() }, { priority: 'event' });
         });
         if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('fairy_h_more', function(m) {
-          var bar = document.querySelector('.fairy-h-more-bar[data-key=\"' + m.key + '\"]'); if (!bar) return;
-          var card = bar.closest('.model-card'), prev = bar.querySelector('.fairy-h-prev'), next = bar.querySelector('.fairy-h-next'), note = bar.querySelector('.fairy-h-more-note');
+          var bar = (window.__fairyHBar || {})[m.key]; if (!bar || !document.contains(bar)) bar = document.querySelector('.fairy-h-more-bar[data-key=\"' + m.key + '\"]'); if (!bar) return;
+          var card = bar.closest('.model-card') || bar.closest('#fairy-card-overlay-content') || bar.parentNode, prev = bar.querySelector('.fairy-h-prev'), next = bar.querySelector('.fairy-h-next'), note = bar.querySelector('.fairy-h-more-note');
           ['aligned', 'packed'].forEach(function(k) {
             var tb = card.querySelector('table.fairy-h-' + k + '-plain-table'); if (!tb) return;
             var body = tb.tBodies[0] || tb; body.innerHTML = (k === 'aligned' ? m.aligned : m.packed);
