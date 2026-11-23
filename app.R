@@ -5381,7 +5381,7 @@ ui <- shinyUI(fluidPage(
           if (kind && kind !== 'model' && !r.kind) {
             r.kind = kind;
             r.tr.classList.add('fairy-run-kind-' + kind);
-            var k = document.createElement('span'); k.className = 'fairy-run-kind'; k.textContent = kind;
+            var k = document.createElement('span'); k.className = 'fairy-run-kind'; k.textContent = (kind === 'items' ? 'replication' : kind);   // internally every replication (labs or items) is of kind items
             r.name.appendChild(k);
           }
           return r;
