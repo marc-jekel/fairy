@@ -6775,8 +6775,8 @@ ui <- shinyUI(fluidPage(
         // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
         // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
         var big = null;
-        var forcedTitle = null;
-        function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; forcedTitle = null; }
+        var forcedTitle = null, cardSince = 0;   // cardSince: the seconds on the card count from the moment it appears, not from when the page became busy
+        function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; forcedTitle = null; cardSince = 0; }
         function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; hideBig(); }
         // MathJax counts as busy only while its queue is not empty AND it is still producing formulas: its queue can stay non-empty without doing anything,
         // which left the card (and the Working note) on the screen after everything was drawn
@@ -6798,6 +6798,7 @@ ui <- shinyUI(fluidPage(
         var holdUntil = 0, prevOv = false, afterRun = false;
         function ensureBig() {
           if (!big) {
+            cardSince = Date.now();
             big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
             big.innerHTML = '<span class=\"fairy-busy-spin\"></span><div class=\"fairy-busy-title\"></div><div class=\"fairy-busy-sub\">Large models (many labs, items or constraints) can take a minute or more. Please keep this page open.</div><div class=\"fairy-busy-sec\"></div>';
             document.body.appendChild(big);
@@ -6806,7 +6807,7 @@ ui <- shinyUI(fluidPage(
           var ti = big.querySelector('.fairy-busy-title'), at = document.querySelector('ul.nav li.active > a[data-toggle=tab]'), onInput = !!at && /^\\s*Input\\s*$/.test(at.textContent),
               want = forcedTitle || ((document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...');
           if (ti && ti.textContent !== want) ti.textContent = want;
-          var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - (busySince || Date.now())) / 1000) + ' s';
+          var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - (cardSince || Date.now())) / 1000) + ' s';
         }
         // a Go has its own run window: no card for anything that follows from it
         document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#go_v_h, #go_inline, #go')) afterRun = true; }, true);
