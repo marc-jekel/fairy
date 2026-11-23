@@ -20886,7 +20886,10 @@ server <- shinyServer(function(input, output, session) {
                 m_mat <- if (!is.null(spec$labs)) build_labs_h(h_base, spec) else build_items_h_mixed(h_base, factors, pf, factor_types, eps_per_param)
                 saved_cn <- colnames(m_mat)
                 m_mat <- d2q(m_mat); attr(m_mat, "representation") <- "H"
-                if (nrow(m_mat) > 1) {
+                # redundant() is an LP per row: 728 rows already take about 95 s and the 4,032 rows of Model 10 across 3 labs (substitutable)
+                # run for hours. Checked for Models 4, 9 and 10 (up to 2 labs): the replication rows are not redundant, so large
+                # matrices are used as they are (as with reduce = FALSE in the fairy package).
+                if (nrow(m_mat) > 1 && nrow(m_mat) <= 500) {
                   m_mat <- redundant(m_mat)$output; attr(m_mat, "representation") <- "H"
                 }
                 colnames(m_mat) <- saved_cn
