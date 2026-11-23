@@ -2330,6 +2330,7 @@ ui <- shinyUI(fluidPage(
         overflow-x: auto;
       }
       .model-card.fairy-sized .fairy-h-table-scroll { max-height: none; overflow-y: visible; }
+      .fairy-h-table-scroll.fairy-h-paged { max-height: none; overflow-y: visible; }  /* paged page of a huge model: the whole page is shown, the page itself scrolls */
       #fairy-card-overlay-content .fairy-h-table-scroll {
         max-height: none;
         overflow-y: visible;
@@ -21619,7 +21620,7 @@ server <- shinyServer(function(input, output, session) {
           }
 
           tbl_html <- paste0(
-            '<div class="fairy-h-table-scroll">',
+            '<div class="fairy-h-table-scroll', if (big_h) ' fairy-h-paged', '">',
             # display:inline-table (not the default 'table', which
             # stretches to fill its containing block's full width
             # regardless of how narrow the actual content is, spreading

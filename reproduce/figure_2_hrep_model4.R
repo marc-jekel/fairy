@@ -1,12 +1,12 @@
 # Reproduces Figure 2 of the paper: the fairy's minimal description (H-representation) of Model 4.
 #
-# Needs the R package fairy (https://github.com/marc-jekel/fairy, folder pkg):
-#   install.packages("remotes"); remotes::install_github("marc-jekel/fairy", subdir = "pkg")
-# Run:  Rscript figure_2_hrep_model4.R      (writes figure_2_hrep_model4.pdf and .png next to the script)
+# Needs the R package fairy (https://anonymous.4open.science/r/fairy-B0F2/, folder pkg).
+# Run:  Rscript Figure_2_Hrep_Model4.R      (writes Figure_2_Hrep_Model4.pdf and .png next to the script)
 
 library(fairy)
 
-# --- Model 4 ------------------------------------------------------------------------------
+# ===== PART 1: the fairy. This is all that is needed to get the numbers. =====
+# In short: h <- fairy_h("<the model as constraints>", n_p = 6); fairy_h_table(h)
 # six probabilities: p1..p3 = P(->)_C, P(->)_T, P(->)_A (joke type 1) and p4..p6 = P(heart)_C, P(heart)_T, P(heart)_A (joke type 2)
 model4 <- "p1 > p2 > p3; p4 < p5 < p6; p1 < p4; p2 < p5; p3 < p6"
 h <- fairy_h(model4, n_p = 6)
@@ -14,10 +14,11 @@ h <- fairy_h(model4, n_p = 6)
 # the non-redundant constraints, one per row (the paper shows them as "left side <= right side")
 tab <- fairy_h_table(h, style = "text")
 print(tab)
+
+# ===== PART 2: layout only (formatting for the PDF); not needed for the result. =====
 parts <- strsplit(tab$Constraint, " <= ", fixed = TRUE)   # "p2 <= p1" -> "p2", "p1"
 lhs <- vapply(parts, `[`, "", 1); rhs <- vapply(parts, `[`, "", 2)
 
-# --- drawing ------------------------------------------------------------------------------
 # colour and typeset name of every probability (the colours of the app)
 cols  <- c("#2f5fe0", "#d62728", "#10a050", "#e08a1a", "#8a3fd0", "#1f9ab5")
 sym   <- c("↬", "↬", "↬", "♡", "♡", "♡")      # looparrowright, heart
@@ -43,6 +44,6 @@ draw <- function() {
   }
 }
 
-grDevices::cairo_pdf("figure_2_hrep_model4.pdf", width = 5, height = 2.8); draw(); dev.off()
-grDevices::png("figure_2_hrep_model4.png", width = 1500, height = 840, res = 300, type = "cairo"); draw(); dev.off()
-message("written: figure_2_hrep_model4.pdf / .png")
+grDevices::cairo_pdf("Figure_2_Hrep_Model4.pdf", width = 5, height = 2.8); draw(); dev.off()
+grDevices::png("Figure_2_Hrep_Model4.png", width = 1500, height = 840, res = 300, type = "cairo"); draw(); dev.off()
+message("written: Figure_2_Hrep_Model4.pdf / .png")
