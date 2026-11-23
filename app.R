@@ -119,6 +119,7 @@ APP_UPDATED <- tryCatch({
   if (is.na(d)) "" else paste(as.integer(format(d, "%d")), month.abb[as.integer(format(d, "%m"))], format(d, "%Y"))
 }, error = function(e) "")
 EXACT_VOLUME_LIMIT <- 300
+H_DISPLAY_MAX_ROWS <- 400   # H-representations with more rows are not drawn (typesetting thousands of rows takes minutes); the counts are shown
 V_REP_LIMIT <- 900   # time limit of one V-representation (seconds, 15 minutes); the model is stopped like a skip and can be retried
 # adds a clickable link to the last page of a PDF written by pdf() (base graphics cannot do links): incremental PDF update
 PDF_LINK_FN_SRC <- r"---(pdf_add_link <- function(file, rect, uri, page = NULL) {
@@ -612,6 +613,14 @@ ui <- shinyUI(fluidPage(
       .fairy-running-spin { width: 19px; height: 19px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35);
         border-top-color: #fff; animation: fairy-running-rot .8s linear infinite; }
       @keyframes fairy-running-rot { to { transform: rotate(360deg); } }
+      #fairy-busy-center { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 99990; text-align: center; max-width: 440px; padding: 26px 34px;
+        border-radius: 18px; background: var(--fairy-panel, #fff); color: var(--fairy-text, #1f2937); border: 2px solid var(--fairy-primary, #3a6df0);
+        box-shadow: 0 12px 40px rgba(0,0,0,.28); pointer-events: none; }
+      .fairy-busy-spin { display: block; width: 46px; height: 46px; margin: 0 auto 14px; border-radius: 50%; border: 5px solid color-mix(in srgb, var(--fairy-primary, #3a6df0) 25%, transparent);
+        border-top-color: var(--fairy-primary, #3a6df0); animation: fairy-running-rot .9s linear infinite; }
+      .fairy-busy-title { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+      .fairy-busy-sub { font-size: 13px; opacity: .75; }
+      .fairy-busy-sec { margin-top: 10px; font-size: 22px; font-weight: 700; color: var(--fairy-primary, #3a6df0); font-variant-numeric: tabular-nums; }
       #go_v_h.fairy-go-busy { filter: saturate(.7) brightness(.95); }
       @keyframes fairy-go-attn-kf {
         0%, 100% { filter: drop-shadow(0 0 0 color-mix(in srgb, var(--fairy-primary) 0%, transparent)); }
@@ -6727,7 +6736,11 @@ ui <- shinyUI(fluidPage(
       (function() {
         if (!window.jQuery) return;
         var note = null, busySince = 0, quiet = 0;
-        function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; }
+        // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
+        // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
+        var big = null;
+        function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; }
+        function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; hideBig(); }
         function mjBusy() { try { var q = window.MathJax && MathJax.Hub && MathJax.Hub.queue; return !!(q && (q.pending > 0 || q.running > 0)); } catch (er) { return false; } }
         function isBusy() { return jQuery('html').hasClass('shiny-busy') || mjBusy(); }
         function elsewhere() {
@@ -6738,6 +6751,15 @@ ui <- shinyUI(fluidPage(
           if (isBusy()) {
             quiet = 0;
             if (!busySince) { busySince = Date.now(); }
+            var ovOn = document.getElementById('fairy-run-overlay'); ovOn = !!(ovOn && ovOn.classList.contains('active'));
+            if (Date.now() - busySince > 1500 && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) {
+              if (!big) {
+                big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
+                big.innerHTML = '<span class=\"fairy-busy-spin\"></span><div class=\"fairy-busy-title\">Calculating and drawing the results ...</div><div class=\"fairy-busy-sub\">Large models (many labs, items or constraints) can take a minute or more. Please keep this page open.</div><div class=\"fairy-busy-sec\"></div>';
+                document.body.appendChild(big);
+              }
+              var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - busySince) / 1000) + ' s';
+            }
             if (!note && Date.now() - busySince > 600 && !elsewhere() && Date.now() - busySince < 120000) {
               note = document.createElement('div'); note.id = 'fairy-working-note'; note.setAttribute('role', 'status');
               note.innerHTML = '<span class=\"fairy-running-spin\"></span><span>Working...</span>';
@@ -21241,7 +21263,9 @@ server <- shinyServer(function(input, output, session) {
         # above and param_color_map's own comment).
         col_color <- param_color_map(p_names_lt, global_param_names)
 
-        if (TRUE) {
+        # a matrix with many rows (Model 10 substitutable across 3 labs has 4,032) is not drawn: every row is typeset with MathJax, which blocks the page
+        # for minutes and leaves the tab empty meanwhile. The counts are shown instead, and the QTest / multinomineq downloads still contain all rows.
+        if (nrow(h_representation_latex) <= H_DISPLAY_MAX_ROWS) {
 
           row_data <- lapply(seq_len(nrow(h_representation_latex)), function(ri) {
             row    <- h_representation_latex[ri, ]
@@ -21514,7 +21538,7 @@ server <- shinyServer(function(input, output, session) {
             '<div class="model-card-title">', card_title_html(current_name), '</div>',
             '<p style="color:#888;font-size:0.9em;">H-representation: ',
             n_equal, ' equalities, ', n_inequal,
-            ' inequalities (too many to display).</p>'
+            ' inequalities (', nrow(h_representation_latex), ' rows: too many to display; the QTest and multinomineq downloads contain all of them).</p>'
           )
         }
 
