@@ -6791,7 +6791,7 @@ ui <- shinyUI(fluidPage(
           return (ov && ov.classList.contains('active')) || !!document.getElementById('fairy-running-note') || !!document.getElementById('fairy-tour-card');
         }
         // the card itself; it is also shown at once by a click on a result tab (see below), because the browser is blocked while a large tab is drawn
-        var holdUntil = 0;
+        var holdUntil = 0, prevOv = false, afterRun = false;
         function ensureBig() {
           if (!big) {
             big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
@@ -6804,6 +6804,9 @@ ui <- shinyUI(fluidPage(
           if (ti && ti.textContent !== want) ti.textContent = want;
           var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - (busySince || Date.now())) / 1000) + ' s';
         }
+        // a Go has its own run window: no card for anything that follows from it
+        document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#go_v_h, #go_inline, #go')) afterRun = true; }, true);
+        document.addEventListener('keydown', function(e) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') afterRun = true; }, true);
         window.fairyShowBusyCard = function(title) {
           holdUntil = Date.now() + 3000; if (!busySince) busySince = Date.now() - 1600;
           forcedTitle = title || null; ensureBig();
@@ -6815,10 +6818,12 @@ ui <- shinyUI(fluidPage(
             if (!busySince) { busySince = Date.now(); }
             var ovOn = document.getElementById('fairy-run-overlay'); ovOn = !!(ovOn && ovOn.classList.contains('active'));
             if (ovOn) hideBig();   // the run window of a Go says it already
-            if ((held || Date.now() - busySince > 1500) && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) ensureBig();
+            if (prevOv && !ovOn) afterRun = true;   // the run window has just closed: what the page still does is the end of that Go, no card for it
+            prevOv = ovOn;
+            if ((held || (Date.now() - busySince > 1500 && !afterRun)) && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) ensureBig();
           } else {
             quiet++;
-            if (quiet >= 2) { busySince = 0; hide(); }
+            if (quiet >= 2) { busySince = 0; hide(); afterRun = false; prevOv = false; }
           }
         }, 150);
       })();
