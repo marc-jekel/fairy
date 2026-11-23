@@ -6835,9 +6835,10 @@ ui <- shinyUI(fluidPage(
         document.addEventListener('keydown', function(e) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') afterRun = true; }, true);
         window.fairyShowBusyCard = function(title) {
           holdUntil = Date.now() + 3000; if (!busySince) busySince = Date.now() - 1600;
-          forcedTitle = title || null; ensureBig();
+          afterRun = false; forcedTitle = title || null; ensureBig();   // a click on a tab is a new start (an earlier Go no longer suppresses the card)
         };
         setInterval(function() {
+          if (big && cardSince) { var sc0 = big.querySelector('.fairy-busy-sec'); if (sc0) sc0.textContent = Math.round((Date.now() - cardSince) / 1000) + ' s'; }   // the seconds always run while the card is there
           var held = Date.now() < holdUntil;
           if (isBusy() || held) {
             quiet = 0;
@@ -14252,6 +14253,16 @@ server <- shinyServer(function(input, output, session) {
   # the rows of a large H-representation that are not drawn yet (Show next ... rows): kept here as ready HTML and sent in blocks on request,
   # so that the page does not have to receive and parse megabytes of rows nobody has looked at
   h_more_store <- new.env()
+  # a copy of the variables of one loop pass (and of the functions defined in it, re-pointed to the copy): the loops below overwrite their variables on every
+  # pass, so a function that is called later (on request) would otherwise see the last pass
+  snapshot_env <- function(frame) {
+    snap <- list2env(as.list(frame, all.names = TRUE), parent = parent.env(frame))
+    for (nm in ls(snap, all.names = TRUE)) {
+      f <- get(nm, envir = snap)
+      if (is.function(f) && identical(environment(f), frame)) { environment(f) <- snap; assign(nm, f, envir = snap) }
+    }
+    snap
+  }
   observeEvent(input$h_more_req, {
     rq <- input$h_more_req
     key <- as.character(rq$key)[1]
@@ -21008,10 +21019,10 @@ server <- shinyServer(function(input, output, session) {
                 m_mat <- if (!is.null(spec$labs)) build_labs_h(h_base, spec) else build_items_h_mixed(h_base, factors, pf, factor_types, eps_per_param)
                 saved_cn <- colnames(m_mat)
                 m_mat <- d2q(m_mat); attr(m_mat, "representation") <- "H"
-                # redundant() is an LP per row: 728 rows already take about 95 s and the 4,032 rows of Model 10 across 3 labs (substitutable)
-                # run for hours. Checked for Models 4, 9 and 10 (up to 2 labs): the replication rows are not redundant, so large
-                # matrices are used as they are (as with reduce = FALSE in the fairy package).
-                if (nrow(m_mat) > 1 && nrow(m_mat) <= 500) {
+                # redundant() is an LP per row: 728 rows already take about 95 s, and the 4,032 rows of Model 10 across 3 labs (substitutable)
+                # run for hours (also the 192 rows of Model 10 joint take seconds). Checked for Models 4, 9 and 10 (up to 2 labs): the replication rows are not
+                # redundant, so matrices of more than 100 rows are used as they are (as with reduce = FALSE in the fairy package).
+                if (nrow(m_mat) > 1 && nrow(m_mat) <= 100) {
                   m_mat <- redundant(m_mat)$output; attr(m_mat, "representation") <- "H"
                 }
                 colnames(m_mat) <- saved_cn
@@ -21573,12 +21584,7 @@ server <- shinyServer(function(input, output, session) {
           more_html <- ""
           if (big_h) {
             # the builders refer to this loop's variables: a snapshot of them (with the builders re-pointed to it) keeps them right for the later request
-            frame_h <- environment()
-            snap_h <- list2env(as.list(frame_h, all.names = TRUE), parent = parent.env(frame_h))
-            for (nm_h in ls(snap_h, all.names = TRUE)) {
-              f_h <- get(nm_h, envir = snap_h)
-              if (is.function(f_h) && identical(environment(f_h), frame_h)) { environment(f_h) <- snap_h; assign(nm_h, f_h, envir = snap_h) }
-            }
+            snap_h <- snapshot_env(environment())
             more_key <- paste0("hm_", gsub("[^A-Za-z0-9]", "_", current_name))
             assign(more_key, list(snap = snap_h, pos = 1L, total = n_rows_all), envir = h_more_store)
             more_html <- paste0(
@@ -21627,28 +21633,39 @@ server <- shinyServer(function(input, output, session) {
           # as the count badge already excludes them.
           # All rows are kept here, with a flag for the trivial 0-1 bounds: the download decides at the
           # moment of the click which of them to write (show / gray / hide), following the toggle on the screen
-          latex_parts <- lapply(seq_along(row_data), function(ri) {
-            d <- row_data[[ri]]
-            lhs_set <- setdiff(d$nz_all, d$move_idx)
-            lhs_terms <- c(
-              if (d$lhs_const > 0) num2str_lin(as.numeric(d$lhs_const)) else NULL,
-              vapply(seq_along(lhs_set), function(k) math_of(d$coeffs[lhs_set[k]], lhs_set[k], lead = d$lhs_const <= 0 && k == 1), character(1))
-            )
-            if (length(lhs_terms) == 0) lhs_terms <- "0"
-            rhs_terms <- c(
-              if (d$rhs_const > 0) num2str_lin(as.numeric(d$rhs_const)) else NULL,
-              vapply(seq_along(d$move_idx), function(k) math_of(abs(d$coeffs[d$move_idx[k]]), d$move_idx[k], lead = d$rhs_const <= 0 && k == 1), character(1))
-            )
-            if (length(rhs_terms) == 0) rhs_terms <- "0"
-            list(lhs = paste(lhs_terms, collapse = ""), op = if (d$is_eq) "=" else "\\leq", rhs = paste(rhs_terms, collapse = ""))
-          })
-          latex_show <- vapply(latex_parts, function(p) paste0(p$lhs, " &", p$op, " ", p$rhs, " \\\\"), character(1))
-          latex_gray <- vapply(latex_parts, function(p) paste0("\\textcolor{gray}{", p$lhs, "} &\\textcolor{gray}{", p$op, " ", p$rhs, "} \\\\"), character(1))
-
-          equation_all_total_latex <- c(equation_all_total_latex, list(list(
-            title = paste0("\\subsection*{", gsub("_", "\\\\_", current_name), "}\n"),
-            show = latex_show, gray = latex_gray, trivial = trivial_vec
-          )))
+          latex_builder <- function() {
+            latex_parts <- lapply(seq_along(row_data), function(ri) {
+              d <- row_data[[ri]]
+              lhs_set <- setdiff(d$nz_all, d$move_idx)
+              lhs_terms <- c(
+                if (d$lhs_const > 0) num2str_lin(as.numeric(d$lhs_const)) else NULL,
+                vapply(seq_along(lhs_set), function(k) math_of(d$coeffs[lhs_set[k]], lhs_set[k], lead = d$lhs_const <= 0 && k == 1), character(1))
+              )
+              if (length(lhs_terms) == 0) lhs_terms <- "0"
+              rhs_terms <- c(
+                if (d$rhs_const > 0) num2str_lin(as.numeric(d$rhs_const)) else NULL,
+                vapply(seq_along(d$move_idx), function(k) math_of(abs(d$coeffs[d$move_idx[k]]), d$move_idx[k], lead = d$rhs_const <= 0 && k == 1), character(1))
+              )
+              if (length(rhs_terms) == 0) rhs_terms <- "0"
+              list(lhs = paste(lhs_terms, collapse = ""), op = if (d$is_eq) "=" else "\\leq", rhs = paste(rhs_terms, collapse = ""))
+            })
+            latex_show <- vapply(latex_parts, function(p) paste0(p$lhs, " &", p$op, " ", p$rhs, " \\\\"), character(1))
+            latex_gray <- vapply(latex_parts, function(p) paste0("\\textcolor{gray}{", p$lhs, "} &\\textcolor{gray}{", p$op, " ", p$rhs, "} \\\\"), character(1))
+            list(show = latex_show, gray = latex_gray)
+          }
+          # for a very large model the LaTeX rows are built only when the LaTeX file is downloaded
+          if (big_h) {
+            equation_all_total_latex <- c(equation_all_total_latex, list(list(
+              title = paste0("\\subsection*{", gsub("_", "\\\\_", current_name), "}\n"),
+              lazy = snapshot_env(environment())$latex_builder, trivial = trivial_vec
+            )))
+          } else {
+            lb <- latex_builder()
+            equation_all_total_latex <- c(equation_all_total_latex, list(list(
+              title = paste0("\\subsection*{", gsub("_", "\\\\_", current_name), "}\n"),
+              show = lb$show, gray = lb$gray, trivial = trivial_vec
+            )))
+          }
         } else {
           count_badge <- paste0(
             '<div class="fairy-h-count-badge fairy-tooltip" data-tooltip="Excludes the automatic 0-1 bounds">',
@@ -25636,6 +25653,7 @@ server <- shinyServer(function(input, output, session) {
       trivial_mode <- isolate(input$h_trivial_mode)
       if (is.null(trivial_mode)) trivial_mode <- "show"
       blocks <- vapply(equation_all_total_latex_reactive$value, function(m) {
+        if (is.function(m$lazy)) { lz <- m$lazy(); m$show <- lz$show; m$gray <- lz$gray }
         rows <- switch(trivial_mode,
           hide = m$show[!m$trivial],
           gray = ifelse(m$trivial, m$gray, m$show),
