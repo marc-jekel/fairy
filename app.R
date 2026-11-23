@@ -6925,7 +6925,7 @@ ui <- shinyUI(fluidPage(
           var old = document.getElementById('fairy-share-loading'); if (old) old.remove();
           if (!on) return;
           var d = document.createElement('div'); d.id = 'fairy-share-loading'; d.setAttribute('role', 'status');
-          d.style.cssText = 'position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:100000; padding:8px 16px; border-radius:10px; background:var(--fairy-primary, #3a6df0); color:#fff; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.25);';
+          d.style.cssText = 'display:none;';   // not shown: the big card in the middle says that the input is loading (this element only marks that a shared input is being loaded)
           d.textContent = 'Loading the shared input ... this can take up to 30 seconds';
           document.body.appendChild(d);
           setTimeout(function() { shareBanner(false); }, 90000);
