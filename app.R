@@ -119,7 +119,8 @@ APP_UPDATED <- tryCatch({
   if (is.na(d)) "" else paste(as.integer(format(d, "%d")), month.abb[as.integer(format(d, "%m"))], format(d, "%Y"))
 }, error = function(e) "")
 EXACT_VOLUME_LIMIT <- 300
-H_DISPLAY_MAX_ROWS <- 400   # H-representations with more rows are not drawn (typesetting thousands of rows takes minutes); the counts are shown
+H_DISPLAY_MAX_ROWS <- 120   # an H-representation with more rows is drawn in parts: the first H_DISPLAY_FIRST rows, the rest on a click (typesetting thousands of rows takes minutes)
+H_DISPLAY_FIRST <- 60
 V_REP_LIMIT <- 900   # time limit of one V-representation (seconds, 15 minutes); the model is stopped like a skip and can be retried
 # adds a clickable link to the last page of a PDF written by pdf() (base graphics cannot do links): incremental PDF update
 PDF_LINK_FN_SRC <- r"---(pdf_add_link <- function(file, rect, uri, page = NULL) {
@@ -613,6 +614,10 @@ ui <- shinyUI(fluidPage(
       .fairy-running-spin { width: 19px; height: 19px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35);
         border-top-color: #fff; animation: fairy-running-rot .8s linear infinite; }
       @keyframes fairy-running-rot { to { transform: rotate(360deg); } }
+      .fairy-h-more-bar { display: flex; align-items: center; gap: 14px; margin: 10px 4px 2px; font-size: 13px; }
+      .fairy-h-more-btn { padding: 5px 14px; border-radius: 10px; border: 1.5px solid var(--fairy-primary, #3a6df0); background: transparent; color: var(--fairy-primary, #3a6df0); font-weight: 600; cursor: pointer; }
+      .fairy-h-more-btn:hover { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); }
+      .fairy-h-more-note { color: var(--fairy-text-muted, #667085); }
       #fairy-busy-center { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 99990; text-align: center; max-width: 440px; padding: 26px 34px;
         border-radius: 18px; background: var(--fairy-panel, #fff); color: var(--fairy-text, #1f2937); border: 2px solid var(--fairy-primary, #3a6df0);
         box-shadow: 0 12px 40px rgba(0,0,0,.28); pointer-events: none; }
@@ -6736,6 +6741,22 @@ ui <- shinyUI(fluidPage(
       (function() {
         if (!window.jQuery) return;
         var note = null, busySince = 0, quiet = 0;
+        // the Show-next button of a large H-representation: the rows wait in inert <template> elements and are typeset only when they are added
+        document.addEventListener('click', function(e) {
+          var b = e.target.closest && e.target.closest('.fairy-h-more-btn'); if (!b) return;
+          var card = b.closest('.model-card'), n = parseInt(b.getAttribute('data-chunk'), 10) || 60, left = 0, shownRows = 0;
+          ['aligned', 'packed'].forEach(function(k) {
+            var tp = card.querySelector('template.fairy-h-more[data-t=\"' + k + '\"]'), tb = card.querySelector('table.fairy-h-' + k + '-plain-table');
+            if (!tp || !tb) return;
+            var body = tb.tBodies[0] || tb, rows = [].slice.call(tp.content.children).slice(0, n);
+            rows.forEach(function(r) { body.appendChild(r); });
+            if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, tb]);
+            if (k === 'aligned') { left = tp.content.children.length; shownRows = body.rows.length; }
+          });
+          var note = card.querySelector('.fairy-h-more-note');
+          if (left <= 0) { b.style.display = 'none'; if (note) note.textContent = 'All ' + shownRows + ' rows are shown'; }
+          else if (note) note.textContent = 'Showing ' + shownRows + ' of ' + (shownRows + left) + ' rows (the downloads contain all of them)';
+        });
         // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
         // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
         var big = null;
@@ -21263,9 +21284,9 @@ server <- shinyServer(function(input, output, session) {
         # above and param_color_map's own comment).
         col_color <- param_color_map(p_names_lt, global_param_names)
 
-        # a matrix with many rows (Model 10 substitutable across 3 labs has 4,032) is not drawn: every row is typeset with MathJax, which blocks the page
-        # for minutes and leaves the tab empty meanwhile. The counts are shown instead, and the QTest / multinomineq downloads still contain all rows.
-        if (nrow(h_representation_latex) <= H_DISPLAY_MAX_ROWS) {
+        # a matrix with many rows (Model 10 substitutable across 3 labs has 4,032) is drawn in parts: every row is typeset with MathJax, which blocks
+        # the page for minutes. The card shows the first rows; the rest waits in <template> elements (inert, not typeset) until "Show next" is clicked.
+        if (TRUE) {
 
           row_data <- lapply(seq_len(nrow(h_representation_latex)), function(ri) {
             row    <- h_representation_latex[ri, ]
@@ -21464,6 +21485,13 @@ server <- shinyServer(function(input, output, session) {
             }, character(1))
           }
           row_htmls_packed_plain   <- build_packed_rows(term_html)
+          n_rows_all <- length(row_htmls_aligned_plain)
+          first_rows <- if (n_rows_all > H_DISPLAY_MAX_ROWS) seq_len(H_DISPLAY_FIRST) else seq_len(n_rows_all)
+          more_html <- if (n_rows_all > length(first_rows)) paste0(
+            '<template class="fairy-h-more" data-t="aligned">', paste(row_htmls_aligned_plain[-first_rows], collapse = ""), '</template>',
+            '<template class="fairy-h-more" data-t="packed">', paste(row_htmls_packed_plain[-first_rows], collapse = ""), '</template>',
+            '<div class="fairy-h-more-bar"><button type="button" class="fairy-h-more-btn" data-chunk="', H_DISPLAY_FIRST, '">Show next ', H_DISPLAY_FIRST, ' rows</button>',
+            '<span class="fairy-h-more-note">Showing ', length(first_rows), ' of ', n_rows_all, ' rows (the downloads contain all of them)</span></div>') else ""
 
           tbl_html <- paste0(
             '<div class="fairy-h-table-scroll">',
@@ -21478,10 +21506,10 @@ server <- shinyServer(function(input, output, session) {
             # scrollWidth was always ~= the wrapper's own width by
             # construction, so it never found anything to shrink.
             '<table class="fairy-h-aligned-plain-table" style="display:inline-table;border-collapse:collapse;font-size:0.85em;margin-top:6px;white-space:nowrap;">',
-            paste(row_htmls_aligned_plain, collapse = ""),
+            paste(row_htmls_aligned_plain[first_rows], collapse = ""),
             '</table>',
             '<table class="fairy-h-packed-plain-table" style="display:none;border-collapse:collapse;font-size:0.85em;margin-top:6px;white-space:nowrap;">',
-            paste(row_htmls_packed_plain, collapse = ""),
+            paste(row_htmls_packed_plain[first_rows], collapse = ""),
             '</table>',
             '</table></div>')
           count_badge <- paste0(
@@ -21494,7 +21522,7 @@ server <- shinyServer(function(input, output, session) {
           pack_flag <- ''
           equation_all <- paste0(
             count_badge,
-            '<div class="model-card-title">', card_title_html(current_name), '</div>', pack_flag, tbl_html)
+            '<div class="model-card-title">', card_title_html(current_name), '</div>', pack_flag, tbl_html, more_html)
 
           # Plain-LaTeX align* block for this model, reusing the same
           # math_of()/row_data/trivial_vec already computed above for the
