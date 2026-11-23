@@ -6745,25 +6745,26 @@ ui <- shinyUI(fluidPage(
       (function() {
         if (!window.jQuery) return;
         var note = null, busySince = 0, quiet = 0;
-        // the Show-next button of a large H-representation: the server sends the next block of rows (they are not in the page before)
+        // paging through a very large H-representation: the server builds one page of rows at a time and the page replaces the rows of the card
         document.addEventListener('click', function(e) {
           var b = e.target.closest && e.target.closest('.fairy-h-more-btn'); if (!b) return;
           var bar = b.closest('.fairy-h-more-bar'); if (!bar || !window.Shiny) return;
-          b.disabled = true; b.textContent = 'Loading ...';
-          Shiny.setInputValue('h_more_req', { key: bar.getAttribute('data-key'), n: parseInt(b.getAttribute('data-chunk'), 10) || 60, nonce: Date.now() }, { priority: 'event' });
+          var cur = parseInt(bar.getAttribute('data-page'), 10) || 0, page = b.classList.contains('fairy-h-prev') ? cur - 1 : cur + 1;
+          [].forEach.call(bar.querySelectorAll('.fairy-h-more-btn'), function(x) { x.disabled = true; });
+          Shiny.setInputValue('h_more_req', { key: bar.getAttribute('data-key'), n: parseInt(bar.getAttribute('data-chunk'), 10) || 60, page: page, nonce: Date.now() }, { priority: 'event' });
         });
         if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('fairy_h_more', function(m) {
           var bar = document.querySelector('.fairy-h-more-bar[data-key=\"' + m.key + '\"]'); if (!bar) return;
-          var card = bar.closest('.model-card'), b = bar.querySelector('.fairy-h-more-btn'), note = bar.querySelector('.fairy-h-more-note');
+          var card = bar.closest('.model-card'), prev = bar.querySelector('.fairy-h-prev'), next = bar.querySelector('.fairy-h-next'), note = bar.querySelector('.fairy-h-more-note');
           ['aligned', 'packed'].forEach(function(k) {
             var tb = card.querySelector('table.fairy-h-' + k + '-plain-table'); if (!tb) return;
-            var body = tb.tBodies[0] || tb; body.insertAdjacentHTML('beforeend', k === 'aligned' ? m.aligned : m.packed);
+            var body = tb.tBodies[0] || tb; body.innerHTML = (k === 'aligned' ? m.aligned : m.packed);
             if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, tb]);
           });
-          var n = parseInt(b.getAttribute('data-chunk'), 10) || 60;
-          b.disabled = false; b.textContent = 'Show next ' + n + ' rows';
-          if (m.shown >= m.total) { b.style.display = 'none'; if (note) note.textContent = 'All ' + m.total + ' rows are shown'; }
-          else if (note) note.textContent = 'Showing ' + m.shown + ' of ' + m.total + ' rows (the downloads contain all of them)';
+          bar.setAttribute('data-page', m.page);
+          prev.style.display = m.page > 1 ? '' : 'none'; prev.disabled = false;
+          next.style.display = m.page < m.pages ? '' : 'none'; next.disabled = false; next.innerHTML = 'Next &#9654;';
+          note.textContent = 'Rows ' + m.from.toLocaleString('en-US') + ' to ' + m.to.toLocaleString('en-US') + ' of ' + m.total.toLocaleString('en-US') + ' (page ' + m.page + ' of ' + m.pages + '; the downloads contain all rows)';
         });
         // a click on a result tab (H-representation, ...) of a large input: the card at once and painted first, then the tab opens (the heavy drawing
         // blocks the browser for seconds, so a timer-driven card never came up)
@@ -14269,15 +14270,26 @@ server <- shinyServer(function(input, output, session) {
     if (is.na(key) || !exists(key, envir = h_more_store, inherits = FALSE)) return()
     st <- get(key, envir = h_more_store)
     n <- max(1L, min(500L, as.integer(rq$n)))
-    from <- st$pos; to <- min(st$total, from + n - 1L)
-    if (from > st$total) return()
-    st$pos <- to + 1L
-    assign(key, st, envir = h_more_store)
+    pages <- max(1L, as.integer(ceiling(st$total / n)))
+    page <- max(1L, min(pages, as.integer(rq$page)))
+    from <- (page - 1L) * n + 1L; to <- min(st$total, from + n - 1L)
     sn <- st$snap
     session$sendCustomMessage("fairy_h_more", list(
       key = key, aligned = paste(sn$build_aligned_rows(sn$term_html, from:to), collapse = ""), packed = paste(sn$build_packed_rows(sn$term_html, from:to), collapse = ""),
-      shown = to, total = st$total))
+      page = page, pages = pages, from = from, to = to, total = st$total))
   })
+  # the analysis window: select all / none of the models
+  # the choice is remembered for the next time the window is opened (a model that is new since then is ticked, a model that was unticked stays unticked)
+  mn_sel_mem <- reactiveValues(sel = NULL, known = NULL)
+  mn_models_selected <- function() {
+    ch <- unname(mn_model_choices()); m <- isolate(mn_sel_mem$sel)
+    if (is.null(m)) ch else union(intersect(m, ch), setdiff(ch, isolate(mn_sel_mem$known)))
+  }
+  observeEvent(input$mn_models, {
+    mn_sel_mem$sel <- as.character(input$mn_models); mn_sel_mem$known <- unname(mn_model_choices())
+  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+  observeEvent(input$mn_models_all, updateCheckboxGroupInput(session, "mn_models", selected = unname(mn_model_choices())))
+  observeEvent(input$mn_models_none, updateCheckboxGroupInput(session, "mn_models", selected = character(0)))
   parsim_wide_table_reactive <- reactiveValues(value = NULL)
 
   ineq_eq_left_reactive <- reactiveValues(value = NA)
@@ -21588,7 +21600,9 @@ server <- shinyServer(function(input, output, session) {
             more_key <- paste0("hm_", gsub("[^A-Za-z0-9]", "_", current_name))
             assign(more_key, list(snap = snap_h, pos = 1L, total = n_rows_all), envir = h_more_store)
             more_html <- paste0(
-              '<div class="fairy-h-more-bar" data-key="', more_key, '"><button type="button" class="fairy-h-more-btn" data-chunk="', H_DISPLAY_FIRST, '">Show the first ', H_DISPLAY_FIRST, ' rows</button>',
+              '<div class="fairy-h-more-bar" data-key="', more_key, '" data-page="0" data-chunk="', H_DISPLAY_FIRST, '" data-total="', n_rows_all, '">',
+              '<button type="button" class="fairy-h-more-btn fairy-h-prev" style="display:none;">&#9664; Previous</button>',
+              '<button type="button" class="fairy-h-more-btn fairy-h-next">Show the first ', H_DISPLAY_FIRST, ' rows</button>',
               '<span class="fairy-h-more-note">', format(n_rows_all, big.mark = ","), ' rows (', n_equal, ' equalities, ', n_inequal, ' inequalities, ', length(p_names_lt), ' parameters): too large to draw at once, so the rows are built when you ask. The downloads contain all of them.</span></div>')
           }
 
@@ -21691,8 +21705,9 @@ server <- shinyServer(function(input, output, session) {
           class = "fairy-h-cards-wrap",
           withMathJax(
             lapply(seq_along(equation_all_total), function(i) {
-              # from the third card on, the formulas are typeset only when the card comes (almost) into view (see fairy-lazy-math in the page script): typesetting every card at once takes minutes for large inputs
-              div(class = if (i > 2) "model-card fairy-lazy-math tex2jax_ignore" else "model-card", helpText(HTML(equation_all_total[i])))
+              # all cards are typeset at once (typesetting them one by one when they came into view changed the card heights and pushed the page back up while scrolling);
+              # a very large model is not drawn at all until asked for, so this stays quick
+              div(class = "model-card", helpText(HTML(equation_all_total[i])))
             })
           ),
           if (length(disjoint_pairs) > 0) {
@@ -24689,8 +24704,10 @@ server <- shinyServer(function(input, output, session) {
           if (own) "" else " (examples until you save your own)", ". ")),
         actionLink("mn_run_to_data", "Change the data")),
       if (length(mn_model_choices()) > 1)
-        checkboxGroupInput("mn_models", "Models to analyse",
-                           choices = mn_model_choices(), selected = unname(mn_model_choices()), inline = TRUE, width = "100%"),
+        tagList(
+          checkboxGroupInput("mn_models", "Models to analyse",
+                             choices = mn_model_choices(), selected = mn_models_selected(), inline = TRUE, width = "100%"),
+          tags$div(style = "margin:-6px 0 10px 0; font-size:13px;", actionLink("mn_models_all", "Select all"), HTML(" &nbsp;&middot;&nbsp; "), actionLink("mn_models_none", "Select none"))),
       selectInput("mn_samples", "Samples (Bayes factors / posterior)", width = "100%", selected = (function(x) if (is.null(x)) "std" else x)(isolate(mn_settings())$samples), choices = c(
         "Standard: 10,000 / 5,000 samples" = "std",
         "More: 100,000 / 20,000 (slower)" = "more",
