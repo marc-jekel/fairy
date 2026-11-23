@@ -1787,6 +1787,10 @@ ui <- shinyUI(fluidPage(
       /* short press feedback on buttons (added by script on click) */
       @keyframes fairy-click-kf { 0% { transform: scale(1); } 35% { transform: scale(0.9); } 70% { transform: scale(1.04); } 100% { transform: scale(1); } }
       .fairy-clicked { animation: fairy-click-kf 0.26s ease-out; }
+      /* the pinned Go button is centred with translateX(-50%): the click animation (and the keyboard press) must keep that, otherwise the button jumps to the right for a moment */
+      @keyframes fairy-click-kf-go { 0% { transform: translateX(-50%) scale(1); } 35% { transform: translateX(-50%) scale(0.9); } 70% { transform: translateX(-50%) scale(1.04); } 100% { transform: translateX(-50%) scale(1); } }
+      .fairy-go-inline.pinned > .fairy-go-inline-btn.fairy-clicked { animation-name: fairy-click-kf-go; }
+      .fairy-go-inline.pinned > .fairy-go-inline-btn.fairy-kbd-press { transform: translateX(-50%) scale(0.9) !important; }
       @media (prefers-reduced-motion: reduce) { .fairy-clicked { animation: none; } }
       .fairy-share-wrap { position: relative; display: inline-flex; }
       .fairy-share-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
