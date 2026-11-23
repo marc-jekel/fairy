@@ -6757,10 +6757,22 @@ ui <- shinyUI(fluidPage(
           if (left <= 0) { b.style.display = 'none'; if (note) note.textContent = 'All ' + shownRows + ' rows are shown'; }
           else if (note) note.textContent = 'Showing ' + shownRows + ' of ' + (shownRows + left) + ' rows (the downloads contain all of them)';
         });
+        // a click on a result tab (H-representation, ...) of a large input: the card at once and painted first, then the tab opens (the heavy drawing
+        // blocks the browser for seconds, so a timer-driven card never came up)
+        document.addEventListener('click', function(e) {
+          var a = e.target.closest && e.target.closest('a[data-toggle=tab]'); if (!a || a.__fairyGo) return;
+          if (a.parentNode && a.parentNode.classList.contains('active')) return;
+          if (/^\\s*Input\\s*$/.test(a.textContent)) return;
+          if (document.querySelectorAll('textarea[id^=textin_relations_name]').length < 8 || !window.fairyShowBusyCard) return;
+          e.preventDefault(); e.stopImmediatePropagation();
+          window.fairyShowBusyCard('Drawing the results ...');
+          requestAnimationFrame(function() { setTimeout(function() { a.__fairyGo = true; try { a.click(); } finally { a.__fairyGo = false; } }, 40); });
+        }, true);
         // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
         // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
         var big = null;
-        function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; }
+        var forcedTitle = null;
+        function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; forcedTitle = null; }
         function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; hideBig(); }
         // MathJax counts as busy only while its queue is not empty AND it is still producing formulas: its queue can stay non-empty without doing anything,
         // which left the card (and the Working note) on the screen after everything was drawn
@@ -6778,30 +6790,32 @@ ui <- shinyUI(fluidPage(
           var ov = document.getElementById('fairy-run-overlay');
           return (ov && ov.classList.contains('active')) || !!document.getElementById('fairy-running-note') || !!document.getElementById('fairy-tour-card');
         }
+        // the card itself; it is also shown at once by a click on a result tab (see below), because the browser is blocked while a large tab is drawn
+        var holdUntil = 0;
+        function ensureBig() {
+          if (!big) {
+            big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
+            big.innerHTML = '<span class=\"fairy-busy-spin\"></span><div class=\"fairy-busy-title\"></div><div class=\"fairy-busy-sub\">Large models (many labs, items or constraints) can take a minute or more. Please keep this page open.</div><div class=\"fairy-busy-sec\"></div>';
+            document.body.appendChild(big);
+          }
+          // Loading while the Input tab is open or a shared input comes in; otherwise what is already calculated is only drawn
+          var ti = big.querySelector('.fairy-busy-title'), at = document.querySelector('ul.nav li.active > a[data-toggle=tab]'), onInput = !!at && /^\\s*Input\\s*$/.test(at.textContent),
+              want = forcedTitle || ((document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...');
+          if (ti && ti.textContent !== want) ti.textContent = want;
+          var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - (busySince || Date.now())) / 1000) + ' s';
+        }
+        window.fairyShowBusyCard = function(title) {
+          holdUntil = Date.now() + 3000; if (!busySince) busySince = Date.now() - 1600;
+          forcedTitle = title || null; ensureBig();
+        };
         setInterval(function() {
-          if (isBusy()) {
+          var held = Date.now() < holdUntil;
+          if (isBusy() || held) {
             quiet = 0;
             if (!busySince) { busySince = Date.now(); }
             var ovOn = document.getElementById('fairy-run-overlay'); ovOn = !!(ovOn && ovOn.classList.contains('active'));
-            var goOn = !!document.getElementById('fairy-running-note');   // after Go the run window / the small Running note say it: the card is only for loading and drawing
-            if (ovOn || goOn) hideBig();
-            if (Date.now() - busySince > 1500 && !ovOn && !goOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) {
-              if (!big) {
-                big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
-                big.innerHTML = '<span class=\"fairy-busy-spin\"></span><div class=\"fairy-busy-title\"></div><div class=\"fairy-busy-sub\">Large models (many labs, items or constraints) can take a minute or more. Please keep this page open.</div><div class=\"fairy-busy-sec\"></div>';
-                document.body.appendChild(big);
-              }
-              // Calculating only after Go (the small Running note is up then); opening a tab or a model only draws what is already there
-              var ti = big.querySelector('.fairy-busy-title'), at = document.querySelector('ul.nav li.active > a[data-toggle=tab]'), onInput = !!at && /^\\s*Input\\s*$/.test(at.textContent),
-                  want = (document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...';
-              if (ti && ti.textContent !== want) ti.textContent = want;
-              var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - busySince) / 1000) + ' s';
-            }
-            if (!note && Date.now() - busySince > 600 && !elsewhere() && Date.now() - busySince < 120000) {
-              note = document.createElement('div'); note.id = 'fairy-working-note'; note.setAttribute('role', 'status');
-              note.innerHTML = '<span class=\"fairy-running-spin\"></span><span>Working...</span>';
-              document.body.appendChild(note);
-            }
+            if (ovOn) hideBig();   // the run window of a Go says it already
+            if ((held || Date.now() - busySince > 1500) && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) ensureBig();
           } else {
             quiet++;
             if (quiet >= 2) { busySince = 0; hide(); }
