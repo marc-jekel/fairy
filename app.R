@@ -6750,6 +6750,7 @@ ui <- shinyUI(fluidPage(
           var b = e.target.closest && e.target.closest('.fairy-h-more-btn'); if (!b) return;
           var bar = b.closest('.fairy-h-more-bar'); if (!bar || !window.Shiny) return;
           var cur = parseInt(bar.getAttribute('data-page'), 10) || 0, page = b.classList.contains('fairy-h-prev') ? cur - 1 : cur + 1;
+          bar.__top0 = bar.getBoundingClientRect().top;   // where the buttons are in the window: they stay there after the rows are replaced
           [].forEach.call(bar.querySelectorAll('.fairy-h-more-btn'), function(x) { x.disabled = true; });
           Shiny.setInputValue('h_more_req', { key: bar.getAttribute('data-key'), n: parseInt(bar.getAttribute('data-chunk'), 10) || 60, page: page, nonce: Date.now() }, { priority: 'event' });
         });
@@ -6761,6 +6762,17 @@ ui <- shinyUI(fluidPage(
             var body = tb.tBodies[0] || tb; body.innerHTML = (k === 'aligned' ? m.aligned : m.packed);
             if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, tb]);
           });
+          // the page must not jump: the buttons stay where they were in the window, during and after the typesetting (the layout moves while the formulas come in)
+          var top0 = bar.__top0;
+          function keep() {
+            if (top0 == null) return;
+            var d = bar.getBoundingClientRect().top - top0; if (Math.abs(d) < 2) return;
+            var el = bar.parentNode, sc = null;
+            while (el && el !== document.body && el !== document.documentElement) { var oy = getComputedStyle(el).overflowY; if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 2) { sc = el; break; } el = el.parentNode; }
+            if (sc) sc.scrollTop += d; else window.scrollBy(0, d);
+          }
+          keep(); [60, 250, 800, 2000].forEach(function(ms) { setTimeout(keep, ms); });
+          if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(keep);
           bar.setAttribute('data-page', m.page);
           prev.style.display = m.page > 1 ? '' : 'none'; prev.disabled = false;
           next.style.display = m.page < m.pages ? '' : 'none'; next.disabled = false; next.innerHTML = 'Next &#9654;';
