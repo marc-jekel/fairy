@@ -619,6 +619,7 @@ ui <- shinyUI(fluidPage(
       .fairy-h-more-btn:hover { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); }
       .fairy-h-more-note { color: var(--fairy-text-muted, #667085); }
       body:has(#fairy-busy-center) #fairy-running-note, body:has(#fairy-busy-center) #fairy-working-note, body:has(#fairy-busy-center) #fairy-share-loading { display: none; }
+      body:has(#fairy-run-overlay.active) #fairy-busy-center { display: none; }
       #fairy-busy-center { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 99990; text-align: center; max-width: 440px; padding: 26px 34px;
         border-radius: 18px; background: var(--fairy-panel, #fff); color: var(--fairy-text, #1f2937); border: 2px solid var(--fairy-primary, #3a6df0);
         box-shadow: 0 12px 40px rgba(0,0,0,.28); pointer-events: none; }
@@ -6774,6 +6775,7 @@ ui <- shinyUI(fluidPage(
             quiet = 0;
             if (!busySince) { busySince = Date.now(); }
             var ovOn = document.getElementById('fairy-run-overlay'); ovOn = !!(ovOn && ovOn.classList.contains('active'));
+            if (ovOn) hideBig();   // the run window of a Go says it already: the card must not stand on top of it
             if (Date.now() - busySince > 1500 && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) {
               if (!big) {
                 big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
