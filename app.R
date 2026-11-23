@@ -2097,6 +2097,7 @@ ui <- shinyUI(fluidPage(
       }
       /* the room for Stop / Retry is always there, so the table does not change when the button appears */
       .fairy-run-name { font-weight: 600; position: relative; padding-right: 96px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .fairy-run-nm { display: inline-block; max-width: calc(100% - 78px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
       .fairy-run-kind {
         margin-left: 8px;
         font-size: 11px;
@@ -5354,7 +5355,8 @@ ui <- shinyUI(fluidPage(
           var r = rows[name];
           if (!r) {
             var tr = document.createElement('tr');
-            var tn = document.createElement('td'); tn.className = 'fairy-run-name'; tn.textContent = name; tn.title = name;
+            var tn = document.createElement('td'); tn.className = 'fairy-run-name'; tn.title = name;
+            var tnm = document.createElement('span'); tnm.className = 'fairy-run-nm'; tnm.textContent = name; tn.appendChild(tnm);   // the name is shortened (...) so that the type tag behind it always stays visible
             // Skip of this one model, right at its name (shown while the model is being calculated)
             var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'fairy-run-rowbtn'; sb.textContent = 'Skip';
             sb.setAttribute('title', 'Skip this model and go on with the others');
