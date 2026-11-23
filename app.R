@@ -6764,7 +6764,17 @@ ui <- shinyUI(fluidPage(
         var big = null;
         function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; }
         function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; hideBig(); }
-        function mjBusy() { try { var q = window.MathJax && MathJax.Hub && MathJax.Hub.queue; return !!(q && (q.pending > 0 || q.running > 0)); } catch (er) { return false; } }
+        // MathJax counts as busy only while its queue is not empty AND it is still producing formulas: its queue can stay non-empty without doing anything,
+        // which left the card (and the Working note) on the screen after everything was drawn
+        var mjLast = -1, mjChanged = 0;
+        function mjBusy() {
+          try {
+            var q = window.MathJax && MathJax.Hub && MathJax.Hub.queue; if (!(q && (q.pending > 0 || q.running > 0))) { mjLast = -1; return false; }
+            var n = document.getElementsByClassName('MathJax').length, now = Date.now();
+            if (n !== mjLast) { mjLast = n; mjChanged = now; }
+            return now - mjChanged < 4000;
+          } catch (er) { return false; }
+        }
         function isBusy() { return jQuery('html').hasClass('shiny-busy') || mjBusy(); }
         function elsewhere() {
           var ov = document.getElementById('fairy-run-overlay');
