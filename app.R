@@ -6712,11 +6712,7 @@ ui <- shinyUI(fluidPage(
       (function() {
         var note = null, since = 0, safety = null;
         function show() {
-          if (!note) {
-            note = document.createElement('div'); note.id = 'fairy-running-note'; note.setAttribute('role', 'status');
-            note.innerHTML = '<span class=\"fairy-running-spin\"></span><span>Running...</span>';
-            document.body.appendChild(note);
-          }
+          // no Running note any more (it could stay on after everything was done): the run window of the Go and the centred card say what is going on
           since = Date.now();
           var b = document.getElementById('go_v_h'); if (b) b.classList.add('fairy-go-busy');
           clearTimeout(safety); safety = setTimeout(hide, 180000);
