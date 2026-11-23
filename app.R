@@ -6745,21 +6745,25 @@ ui <- shinyUI(fluidPage(
       (function() {
         if (!window.jQuery) return;
         var note = null, busySince = 0, quiet = 0;
-        // the Show-next button of a large H-representation: the rows wait in inert <template> elements and are typeset only when they are added
+        // the Show-next button of a large H-representation: the server sends the next block of rows (they are not in the page before)
         document.addEventListener('click', function(e) {
           var b = e.target.closest && e.target.closest('.fairy-h-more-btn'); if (!b) return;
-          var card = b.closest('.model-card'), n = parseInt(b.getAttribute('data-chunk'), 10) || 60, left = 0, shownRows = 0;
+          var bar = b.closest('.fairy-h-more-bar'); if (!bar || !window.Shiny) return;
+          b.disabled = true; b.textContent = 'Loading ...';
+          Shiny.setInputValue('h_more_req', { key: bar.getAttribute('data-key'), n: parseInt(b.getAttribute('data-chunk'), 10) || 60, nonce: Date.now() }, { priority: 'event' });
+        });
+        if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('fairy_h_more', function(m) {
+          var bar = document.querySelector('.fairy-h-more-bar[data-key=\"' + m.key + '\"]'); if (!bar) return;
+          var card = bar.closest('.model-card'), b = bar.querySelector('.fairy-h-more-btn'), note = bar.querySelector('.fairy-h-more-note');
           ['aligned', 'packed'].forEach(function(k) {
-            var tp = card.querySelector('template.fairy-h-more[data-t=\"' + k + '\"]'), tb = card.querySelector('table.fairy-h-' + k + '-plain-table');
-            if (!tp || !tb) return;
-            var body = tb.tBodies[0] || tb, rows = [].slice.call(tp.content.children).slice(0, n);
-            rows.forEach(function(r) { body.appendChild(r); });
+            var tb = card.querySelector('table.fairy-h-' + k + '-plain-table'); if (!tb) return;
+            var body = tb.tBodies[0] || tb; body.insertAdjacentHTML('beforeend', k === 'aligned' ? m.aligned : m.packed);
             if (window.MathJax && MathJax.Hub) MathJax.Hub.Queue(['Typeset', MathJax.Hub, tb]);
-            if (k === 'aligned') { left = tp.content.children.length; shownRows = body.rows.length; }
           });
-          var note = card.querySelector('.fairy-h-more-note');
-          if (left <= 0) { b.style.display = 'none'; if (note) note.textContent = 'All ' + shownRows + ' rows are shown'; }
-          else if (note) note.textContent = 'Showing ' + shownRows + ' of ' + (shownRows + left) + ' rows (the downloads contain all of them)';
+          var n = parseInt(b.getAttribute('data-chunk'), 10) || 60;
+          b.disabled = false; b.textContent = 'Show next ' + n + ' rows';
+          if (m.shown >= m.total) { b.style.display = 'none'; if (note) note.textContent = 'All ' + m.total + ' rows are shown'; }
+          else if (note) note.textContent = 'Showing ' + m.shown + ' of ' + m.total + ' rows (the downloads contain all of them)';
         });
         // a click on a result tab (H-representation, ...) of a large input: the card at once and painted first, then the tab opens (the heavy drawing
         // blocks the browser for seconds, so a timer-driven card never came up)
@@ -14245,6 +14249,24 @@ server <- shinyServer(function(input, output, session) {
   # (d_latex), which needs a real, compilable .tex body, not the <table>/
   # <span style="color:..."> markup the on-screen cards use.
   equation_all_total_latex_reactive <- reactiveValues(value = NULL)
+  # the rows of a large H-representation that are not drawn yet (Show next ... rows): kept here as ready HTML and sent in blocks on request,
+  # so that the page does not have to receive and parse megabytes of rows nobody has looked at
+  h_more_store <- new.env()
+  observeEvent(input$h_more_req, {
+    rq <- input$h_more_req
+    key <- as.character(rq$key)[1]
+    if (is.na(key) || !exists(key, envir = h_more_store, inherits = FALSE)) return()
+    st <- get(key, envir = h_more_store)
+    n <- max(1L, min(500L, as.integer(rq$n)))
+    from <- st$pos; to <- min(st$total, from + n - 1L)
+    if (from > st$total) return()
+    st$pos <- to + 1L
+    assign(key, st, envir = h_more_store)
+    sn <- st$snap
+    session$sendCustomMessage("fairy_h_more", list(
+      key = key, aligned = paste(sn$build_aligned_rows(sn$term_html, from:to), collapse = ""), packed = paste(sn$build_packed_rows(sn$term_html, from:to), collapse = ""),
+      shown = to, total = st$total))
+  })
   parsim_wide_table_reactive <- reactiveValues(value = NULL)
 
   ineq_eq_left_reactive <- reactiveValues(value = NA)
@@ -21267,6 +21289,7 @@ server <- shinyServer(function(input, output, session) {
       ####* Display Formula H-Representation ####
 
       equation_all_total <- numeric()
+      rm(list = ls(h_more_store), envir = h_more_store)
       # Parallel plain-LaTeX collection (see equation_all_total_latex_
       # reactive's own comment) — one align* block appended per model,
       # alongside (not instead of) the HTML card text above.
@@ -21442,8 +21465,8 @@ server <- shinyServer(function(input, output, session) {
           # independent toggle (see h_layout_toggle_group / h_color_
           # toggle_group's own comments) that has to work under EITHER
           # layout, not just Compact. ----
-          build_aligned_rows <- function(term_fn) {
-            vapply(seq_along(row_data), function(ri) {
+          build_aligned_rows <- function(term_fn, idx = seq_along(row_data)) {
+            vapply(idx, function(ri) {
               d <- row_data[[ri]]
               lhs_empty <- d$lhs_const == 0 && length(d$move_idx) > 0 && length(d$move_idx) == length(d$nz_all)
               bg <- if (ri %% 2 == 0) 'background:var(--ct-default);' else 'background:var(--fairy-panel);'
@@ -21505,7 +21528,10 @@ server <- shinyServer(function(input, output, session) {
                      '</tr>')
             }, character(1))
           }
-          row_htmls_aligned_plain   <- build_aligned_rows(term_html)
+          # a very large H-representation (Model 10 substitutable across 3 labs: 4,032 rows) is not built at all until asked for: building and sending
+          # thousands of rows takes the server and the browser minutes. The card then shows the counts and a button; the rows come in blocks.
+          big_h <- length(row_data) > H_DISPLAY_MAX_ROWS
+          row_htmls_aligned_plain   <- if (big_h) character(0) else build_aligned_rows(term_html)
 
           # ---- Compact layout: every row packs only its OWN terms into
           # one cell per side, so a row is exactly as wide as its own
@@ -21517,8 +21543,8 @@ server <- shinyServer(function(input, output, session) {
           # h_color_toggle_group's own comment), not tied to this layout
           # specifically; Aligned gets the same plain/colored pair above
           # for the same reason. ----
-          build_packed_rows <- function(term_fn) {
-            vapply(seq_along(row_data), function(ri) {
+          build_packed_rows <- function(term_fn, idx = seq_along(row_data)) {
+            vapply(idx, function(ri) {
               d <- row_data[[ri]]
               bg <- if (ri %% 2 == 0) 'background:var(--ct-default);' else 'background:var(--fairy-panel);'
               lhs_idx <- setdiff(d$nz_all, d$move_idx)
@@ -21541,14 +21567,24 @@ server <- shinyServer(function(input, output, session) {
                      '</tr>')
             }, character(1))
           }
-          row_htmls_packed_plain   <- build_packed_rows(term_html)
-          n_rows_all <- length(row_htmls_aligned_plain)
-          first_rows <- if (n_rows_all > H_DISPLAY_MAX_ROWS) seq_len(H_DISPLAY_FIRST) else seq_len(n_rows_all)
-          more_html <- if (n_rows_all > length(first_rows)) paste0(
-            '<template class="fairy-h-more" data-t="aligned">', paste(row_htmls_aligned_plain[-first_rows], collapse = ""), '</template>',
-            '<template class="fairy-h-more" data-t="packed">', paste(row_htmls_packed_plain[-first_rows], collapse = ""), '</template>',
-            '<div class="fairy-h-more-bar"><button type="button" class="fairy-h-more-btn" data-chunk="', H_DISPLAY_FIRST, '">Show next ', H_DISPLAY_FIRST, ' rows</button>',
-            '<span class="fairy-h-more-note">Showing ', length(first_rows), ' of ', n_rows_all, ' rows (the downloads contain all of them)</span></div>') else ""
+          row_htmls_packed_plain   <- if (big_h) character(0) else build_packed_rows(term_html)
+          n_rows_all <- length(row_data)
+          first_rows <- seq_along(row_htmls_aligned_plain)
+          more_html <- ""
+          if (big_h) {
+            # the builders refer to this loop's variables: a snapshot of them (with the builders re-pointed to it) keeps them right for the later request
+            frame_h <- environment()
+            snap_h <- list2env(as.list(frame_h, all.names = TRUE), parent = parent.env(frame_h))
+            for (nm_h in ls(snap_h, all.names = TRUE)) {
+              f_h <- get(nm_h, envir = snap_h)
+              if (is.function(f_h) && identical(environment(f_h), frame_h)) { environment(f_h) <- snap_h; assign(nm_h, f_h, envir = snap_h) }
+            }
+            more_key <- paste0("hm_", gsub("[^A-Za-z0-9]", "_", current_name))
+            assign(more_key, list(snap = snap_h, pos = 1L, total = n_rows_all), envir = h_more_store)
+            more_html <- paste0(
+              '<div class="fairy-h-more-bar" data-key="', more_key, '"><button type="button" class="fairy-h-more-btn" data-chunk="', H_DISPLAY_FIRST, '">Show the first ', H_DISPLAY_FIRST, ' rows</button>',
+              '<span class="fairy-h-more-note">', format(n_rows_all, big.mark = ","), ' rows (', n_equal, ' equalities, ', n_inequal, ' inequalities, ', length(p_names_lt), ' parameters): too large to draw at once, so the rows are built when you ask. The downloads contain all of them.</span></div>')
+          }
 
           tbl_html <- paste0(
             '<div class="fairy-h-table-scroll">',
