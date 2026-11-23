@@ -6775,8 +6775,9 @@ ui <- shinyUI(fluidPage(
             quiet = 0;
             if (!busySince) { busySince = Date.now(); }
             var ovOn = document.getElementById('fairy-run-overlay'); ovOn = !!(ovOn && ovOn.classList.contains('active'));
-            if (ovOn) hideBig();   // the run window of a Go says it already: the card must not stand on top of it
-            if (Date.now() - busySince > 1500 && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) {
+            var goOn = !!document.getElementById('fairy-running-note');   // after Go the run window / the small Running note say it: the card is only for loading and drawing
+            if (ovOn || goOn) hideBig();
+            if (Date.now() - busySince > 1500 && !ovOn && !goOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) {
               if (!big) {
                 big = document.createElement('div'); big.id = 'fairy-busy-center'; big.setAttribute('role', 'status');
                 big.innerHTML = '<span class=\"fairy-busy-spin\"></span><div class=\"fairy-busy-title\"></div><div class=\"fairy-busy-sub\">Large models (many labs, items or constraints) can take a minute or more. Please keep this page open.</div><div class=\"fairy-busy-sec\"></div>';
@@ -6784,7 +6785,7 @@ ui <- shinyUI(fluidPage(
               }
               // Calculating only after Go (the small Running note is up then); opening a tab or a model only draws what is already there
               var ti = big.querySelector('.fairy-busy-title'), at = document.querySelector('ul.nav li.active > a[data-toggle=tab]'), onInput = !!at && /^\\s*Input\\s*$/.test(at.textContent),
-                  want = document.getElementById('fairy-running-note') ? 'Calculating and drawing the results ...' : (document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...';
+                  want = (document.getElementById('fairy-share-loading') || onInput) ? 'Loading the models ...' : 'Drawing the results ...';
               if (ti && ti.textContent !== want) ti.textContent = want;
               var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - busySince) / 1000) + ' s';
             }
