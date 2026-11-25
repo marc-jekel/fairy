@@ -24599,7 +24599,10 @@ server <- shinyServer(function(input, output, session) {
           g <- groups[[gi]]
           # two lines per tab: above, small, what kind of data (replication / number of probabilities); below, the model(s) they belong to
           lab <- if (startsWith(g$key, "m:")) tagList(tags$span(class = "mn-rep", "replication"), g$title)
-                 else tagList(tags$span(class = "mn-rep", g$title), short_models(g$models))
+                 else tagList(tags$span(class = "mn-rep",
+                   # "base model(s)"; the number of probabilities only when there are base tabs of several sizes
+                   paste0(if (length(g$models) == 1) "base model" else "base models",
+                          if (sum(vapply(groups, function(x) startsWith(x$key, "k:"), logical(1))) > 1) paste0(" \u00b7 ", g$title) else "")), short_models(g$models))
           tabPanel(lab, one_group(gi), value = g$title)
         })))
     has_unpacked <- length(isolate(items_reactive$names)) > 0
