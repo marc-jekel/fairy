@@ -24556,7 +24556,7 @@ server <- shinyServer(function(input, output, session) {
       tbl <- tags$div(
         tbl, nall)
       # which numbers does this group use: its own, or those of the models with the same number of probabilities / of another unpacked model
-      src_choices <- c("These data are specific to the highlighted tab" = "own", stats::setNames(
+      src_choices <- c("These empirical data are specific to the highlighted tab" = "own", stats::setNames(
         vapply(srcs, function(x) x$key, character(1)),
         vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("Use the same empirical data as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
                                   else paste0("Use the same empirical data as ", x$title), character(1))))
