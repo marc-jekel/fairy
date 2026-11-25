@@ -7426,9 +7426,9 @@ ui <- shinyUI(fluidPage(
             S('Data for multinomineq', 'The multinomineq analysis needs your data: how many observations (n) and how often the outcome happened (frequency) for each probability.', function() { return [inPane('#mn_data_open')]; }, {
               pre: async function() { await closeModalPtr(); if (!tabShown('H-representation')) runGo(); },
               until: function() { if (tabShown('H-representation')) { if (!shown(document.getElementById('mn_data_open'))) goTab('H-representation'); } return shown(document.getElementById('mn_data_open')); }, wait: 1500, maxwait: 60000 }),
-            S('n and frequency', 'One row per probability. The numbers are examples until you save your own. The badge shows which model they belong to.', function() { return [modQ('.modal-body')]; }, { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('mn_data_open')); }, wait: 1400 }),
+            S('n and frequency', 'One row per probability. The data are examples until you save your own. The badge shows which model they belong to.', function() { return [modQ('.modal-body')]; }, { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('mn_data_open')); }, wait: 1400 }),
             S('Same n for every row', 'Optional: one n for all rows at once.', mf('#mn_nall_1')),
-            S('Reset or save', 'Reset puts the example numbers back. Save keeps your numbers for the next download and for Run analysis.', function() { var a = modQ('#mn_data_reset'), b2 = modQ('#mn_data_save'); return [a, b2]; }),
+            S('Reset or save', 'Reset puts the example data back. Save keeps your data for the next download and for Run analysis.', function() { var a = modQ('#mn_data_reset'), b2 = modQ('#mn_data_save'); return [a, b2]; }),
             S('Samples', 'How many draws the analysis uses for the Bayes factors and the posterior. More draws are more precise and take longer.', function() { var l = modQ('#mn_samples-label'); return [l ? l.parentElement : null]; }, { pre: async function() { await closeModalPtr(); return cclick(document.getElementById('mn_run_open')); }, wait: 1400 }),
             S('Advanced', 'Burn-in is the number of draws thrown away at the start. The prior is a Beta(a, b) distribution on every probability, and Beta(1, 1) is flat. The random seed makes a run repeatable.', function() { return [modQ('details')]; }, { pre: function() { var d = modQ('details'); if (d) d.open = true; }, wait: 500 }),
             S('Shared server', 'The analysis runs on a shared server, so keep it small. For larger analyses download the files and run the script on your own computer.', function() { var st = modText('strong', /Shared server/); return [st ? st.parentElement : null]; }),
@@ -24556,10 +24556,10 @@ server <- shinyServer(function(input, output, session) {
       tbl <- tags$div(
         tbl, nall)
       # which numbers does this group use: its own, or those of the models with the same number of probabilities / of another unpacked model
-      src_choices <- c("Own numbers (typed in this tab)" = "own", stats::setNames(
+      src_choices <- c("These data are specific to the highlighted tab" = "own", stats::setNames(
         vapply(srcs, function(x) x$key, character(1)),
-        vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("The same as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
-                                  else paste0("The same as ", x$title), character(1))))
+        vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("Use the same data as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
+                                  else paste0("Use the same data as ", x$title), character(1))))
       cur_sh <- isolate(mn_share())[[g$key]]
       sel_share <- if (is.character(cur_sh)) cur_sh else if (isTRUE(cur_sh)) paste0("k:", g$k) else "own"
       if (!(sel_share %in% src_choices)) sel_share <- "own"
@@ -24575,9 +24575,9 @@ server <- shinyServer(function(input, output, session) {
           tags$span(class = "mn-for", paste0("Also used by: ", paste(users, collapse = ", ")))),
         # two ways (own numbers / the numbers of the one other model): both are shown, a drop-down only from three on
         if (can_share) tags$div(class = "mn-lead", style = "margin-bottom:4px;",
-          "Each tab uses its own numbers, typed below. Instead, you can use the numbers of another tab, so the same data go into several models."),
-        if (can_share) (if (length(src_choices) <= 2) radioButtons(paste0("mn_share_", gi), "Numbers for this tab", width = "100%", selected = sel_share, choices = src_choices)
-                        else selectInput(paste0("mn_share_", gi), "Numbers for this tab", width = "100%", selected = sel_share, choices = src_choices)),
+          "By default, each tab has its own data, entered below. You can instead use the data of another tab, so that the same data go into several models."),
+        if (can_share) (if (length(src_choices) <= 2) radioButtons(paste0("mn_share_", gi), "Data for the highlighted tab", width = "100%", selected = sel_share, choices = src_choices)
+                        else selectInput(paste0("mn_share_", gi), "Data for the highlighted tab", width = "100%", selected = sel_share, choices = src_choices)),
         if (can_share) conditionalPanel(sprintf("input.mn_share_%d == 'own'", gi), tbl) else tbl)
     }
     for (gi in seq_along(groups)) local({
@@ -24629,7 +24629,7 @@ server <- shinyServer(function(input, output, session) {
         sep = " "))),
       tags$div(class = "mn-data-modal",
       tags$p(class = "mn-lead", tags$b("n"), " = number of observations, ", tags$b("frequency"), " = how often the outcome happened (out of n)."),
-      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each unpacked model has its own tab: its probabilities can rest on different observations. To use the same numbers as another model (same number of probabilities), choose it under Numbers in the tab."),
+      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each unpacked model has its own tab: its probabilities can rest on different observations. To use the same data as another model (with the same number of probabilities), select it under \"Data for the highlighted tab\"."),
       tags$div(style = "max-height:max(46vh, calc(100vh - 380px)); overflow-y:auto;", body),
       tags$div(id = "mn_data_warn", class = "mn-warn"),
       tags$script(HTML(paste0("
@@ -24683,10 +24683,10 @@ server <- shinyServer(function(input, output, session) {
       footer = tags$div(class = "mn-foot", style = "display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; width:100%;",
         tags$div(style = "display:flex; gap:8px;",
           order_button,
-          actionButton("mn_data_reset", "Reset to example numbers", icon = icon("rotate-left"), class = "btn-default",
-                       title = "Your numbers become the example numbers again. The models and the settings stay as they are.")),
+          actionButton("mn_data_reset", "Reset to example data", icon = icon("rotate-left"), class = "btn-default",
+                       title = "Your data become the example data again. The models and the settings stay as they are.")),
         tags$div(style = "display:flex; gap:8px;",
-          modalButton("Cancel"), actionButton("mn_data_save", "Save", class = "btn-primary", title = "Keeps your numbers for the next download and for Run")))))
+          modalButton("Cancel"), actionButton("mn_data_save", "Save", class = "btn-primary", title = "Keeps your data for the next download and for Run")))))
   }
 
   # The window of the Run button: only the analysis (the numbers and settings come from Data)
@@ -24781,7 +24781,7 @@ server <- shinyServer(function(input, output, session) {
       showNotification("n and frequency must be whole numbers, n at least 1, and frequency between 0 and n.", type = "error"); return()
     }
     removeModal()
-    showNotification("Saved. The next multinomineq download (the download buttons next to Data) and Run use your numbers.", type = "message", duration = 7)
+    showNotification("Saved. The next multinomineq download (the download buttons next to Data) and Run use your data.", type = "message", duration = 7)
   })
   # data and order belong together for unpacked models: switch between the two windows without losing what was typed
   observeEvent(input$mn_data_to_order, {
