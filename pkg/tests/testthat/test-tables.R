@@ -37,7 +37,7 @@ test_that("H-description as LaTeX is readable and follows the trivial-bounds set
   expect_equal(length(fairy_h_latex(h, trivial = "hide")), 2)
   expect_true(any(grepl("textcolor\\{gray\\}", fairy_h_latex(h, trivial = "gray"))))
   # items: the item number in parentheses becomes a proper superscript
-  u <- fairy_unpack(h, items = c(2, 2, 2), lists = c("l1", "l2", "l3"), type = c(l1 = "average", l2 = "average", l3 = "average"), eps = c(0, 0, 0))
+  u <- fairy_replicate_items(h, items = 2, type = "average")
   expect_true(any(grepl("p_{2}^{(1)}", fairy_h_latex(u), fixed = TRUE)))
   tex <- fairy_write_latex(list(a = h, `b_c` = "p1 > p2"), n_p = 3)
   expect_true(any(grepl("begin\\{document\\}", tex)) && any(grepl("subsection\\*\\{b\\\\_c\\}", tex)))

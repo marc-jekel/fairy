@@ -17483,16 +17483,18 @@ server <- shinyServer(function(input, output, session) {
         b <- match(sp$base, row_name)
         pf <- sp$param_factors; fcs <- sp$factors
         if (is.na(b) || is.null(sp$factor_types)) { out <- c(out, paste0("# ", row_name[i], ": the unpacking of this model could not be exported")); obj[i] <- NA; next }
-        items <- vapply(seq_along(pf), function(k) if (pf[[k]] > 0) as.integer(fcs[[pf[[k]]]]$n) else 1L, integer(1))
-        lst <- if (!is.null(sp$lists)) as.character(unname(sp$lists))[seq_along(pf)] else rep("", length(pf))
-        miss <- is.na(lst) | !nzchar(lst)
-        lst[miss] <- ifelse(unname(pf)[miss] > 0, paste0("list", unname(pf)[miss]), paste0("single_p", seq_along(pf)[miss]))   # a probability with one item belongs to no list
-        lev <- unique(lst)
-        ty <- vapply(lev, function(l) { k <- which(lst == l)[1]; kk <- pf[[k]]; if (kk > 0) as.character(sp$factor_types[[kk]]) else "joint" }, character(1))   # a list of one item belongs to no factor
-        eps <- if (!is.null(sp$eps_per_param)) as.numeric(unname(sp$eps_per_param))[seq_along(pf)] else rep(0, length(pf))
-        out <- c(out, paste0(obj[i], " <- fairy_unpack("), paste0("  ", obj[b], ","),
-          fmt_c("items", items), fmt_c("lists", q(lst)), fmt_c("type", paste0(q(lev), " = ", q(ty))),
-          fmt_c("eps", eps, last = TRUE), paste0(")", com))
+        if (is.null(sp$labs)) {   # rows of the former "Unpack across items" window (older saved files): no function for them in the package
+          out <- c(out, paste0("# ", row_name[i], ": made with the former window 'Unpack across items'; make it again with the replication windows to export it")); obj[i] <- NA; next
+        }
+        ty <- as.character(sp$factor_types[[1]])
+        eps <- suppressWarnings(max(c(0, as.numeric(unlist(sp$eps_per_param))), na.rm = TRUE)); if (!is.finite(eps)) eps <- 0
+        h_base <- isolate(h_reactive[[sp$base]])
+        pres <- labs_present_matrix(sp$labs, if (!is.null(h_base)) ncol(h_base) - 2L else n_p)
+        tail_args <- paste0("  type = ", q(ty), ", ", if (ty == "identical" && eps > 0) paste0("approx_tol = ", eps, ", ") else "", "all_cells = TRUE")
+        out <- c(out, if (identical(sp$labs$kind, "items"))
+          c(paste0(obj[i], " <- fairy_replicate_items("), paste0("  ", obj[b], ","), fmt_c("items", unname(colSums(pres))), tail_args, paste0(")", com))
+          else c(paste0(obj[i], " <- fairy_replicate_labs("), paste0("  ", obj[b], ","),
+                 paste0("  present = matrix(c(", paste(as.vector(t(pres)), collapse = ", "), "), ncol = ", ncol(pres), ", byrow = TRUE),   # one row per lab"), tail_args, paste0(")", com)))
         unpacked_rows <- c(unpacked_rows, i)
       } else if (!is.null(flags[[key]])) {
         out <- c(out, paste0("# ", row_name[i], ": a row without constraint text that could not be exported"))
