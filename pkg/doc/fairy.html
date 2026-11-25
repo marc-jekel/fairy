@@ -12,7 +12,7 @@
 
 <meta name="author" content="Marc Jekel" />
 
-<meta name="date" content="2026-11-02" />
+<meta name="date" content="2026-11-25" />
 
 <title>fairy: an overview of all functions</title>
 
@@ -341,7 +341,7 @@ code > span.er { color: #a61717; background-color: #e3d2d2; }
 
 <h1 class="title toc-ignore">fairy: an overview of all functions</h1>
 <h4 class="author">Marc Jekel</h4>
-<h4 class="date">2026-11-02</h4>
+<h4 class="date">2026-11-25</h4>
 
 
 
@@ -635,37 +635,50 @@ probabilities, <code>&quot;joint&quot;</code> lets each lab satisfy the model
 independently, <code>&quot;substitutable&quot;</code> requires every constraint to
 hold whichever lab’s probability is plugged in for each term.</p>
 </div>
-<div id="unpacking-across-items" class="section level1">
-<h1>Unpacking across items</h1>
-<p><code>fairy_replicate()</code> repeats the whole model the same way
-for every lab. <code>fairy_unpack()</code> is the general form:
-probabilities can have different numbers of items, can share an item
-list, and each list says in its own way how the theory holds across its
-items (<code>&quot;joint&quot;</code> item by item, <code>&quot;substitutable&quot;</code>
-for every combination, <code>&quot;identical&quot;</code> for a shared value,
-within a tolerance <code>eps</code>, or <code>&quot;average&quot;</code> for the
-average over the items).</p>
-<div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a><span class="co"># p1 and p2 share a list of 2 items, p3 has its own list of 3 items</span></span>
-<span id="cb12-2"><a href="#cb12-2" tabindex="-1"></a>h3 <span class="ot">&lt;-</span> <span class="fu">fairy_unpack</span>(<span class="st">&quot;p3 &gt; p1 + p2&quot;</span>, <span class="at">items =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">2</span>, <span class="dv">3</span>), <span class="at">lists =</span> <span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>),</span>
-<span id="cb12-3"><a href="#cb12-3" tabindex="-1"></a>                   <span class="at">type =</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="st">&quot;substitutable&quot;</span>, <span class="at">B =</span> <span class="st">&quot;average&quot;</span>), <span class="at">n_p =</span> <span class="dv">3</span>)</span>
-<span id="cb12-4"><a href="#cb12-4" tabindex="-1"></a><span class="fu">colnames</span>(h3)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]</span>
-<span id="cb12-5"><a href="#cb12-5" tabindex="-1"></a><span class="co">#&gt; [1] &quot;p_{1}^(1)&quot; &quot;p_{2}^(1)&quot; &quot;p_{1}^(2)&quot; &quot;p_{2}^(2)&quot; &quot;p_{3}^(1)&quot; &quot;p_{3}^(2)&quot; &quot;p_{3}^(3)&quot;</span></span></code></pre></div>
-<p>Unpacked models with the same number of items for every probability
-live in the same space, also when the items are grouped differently, and
-can be combined. <code>fairy_intersect()</code>,
-<code>fairy_mixture()</code>, <code>fairy_nested()</code> and
-<code>fairy_compare()</code> match their columns by name. The package
-only checks that the numbers of items fit; that item <em>k</em> of one
-probability means the same thing as item <em>k</em> of another is up to
-you.</p>
-<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>m <span class="ot">&lt;-</span> <span class="fu">fairy_h</span>(<span class="st">&quot;p1 &gt; p2; p2 &gt; p3&quot;</span>, <span class="at">n_p =</span> <span class="dv">3</span>)</span>
-<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a>avg  <span class="ot">&lt;-</span> <span class="fu">fairy_unpack</span>(m, <span class="at">items =</span> <span class="dv">2</span>, <span class="at">type =</span> <span class="st">&quot;average&quot;</span>)</span>
-<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a>subs <span class="ot">&lt;-</span> <span class="fu">fairy_unpack</span>(m, <span class="at">items =</span> <span class="dv">2</span>, <span class="at">lists =</span> <span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>), <span class="at">type =</span> <span class="st">&quot;substitutable&quot;</span>)</span>
-<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a><span class="fu">fairy_nested</span>(subs, avg)                <span class="co"># every combination of items implies the average</span></span>
-<span id="cb13-5"><a href="#cb13-5" tabindex="-1"></a><span class="co">#&gt; [1] FALSE</span></span>
-<span id="cb13-6"><a href="#cb13-6" tabindex="-1"></a><span class="fu">fairy_info</span>(<span class="fu">fairy_intersect</span>(avg, subs), <span class="at">volume =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb13-7"><a href="#cb13-7" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities volume max_bf</span></span>
-<span id="cb13-8"><a href="#cb13-8" tabindex="-1"></a><span class="co">#&gt; 1   6       10           12          0     NA     NA</span></span></code></pre></div>
+<div id="replication-where-labs-or-items-differ" class="section level1">
+<h1>Replication where labs or items differ</h1>
+<p><code>fairy_replicate()</code> assumes that every lab has every
+probability. With <code>fairy_replicate_labs()</code> a table says which
+lab has which probability; a lab that lacks one follows the model
+projected onto the rest (<code>p1 &gt; p2 &gt; p3</code> without
+<code>p2</code> becomes <code>p1 &gt; p3</code>). The labs can belong
+together in four ways: <code>&quot;joint&quot;</code> (every lab follows the model
+on its own), <code>&quot;substitutable&quot;</code> (the order holds whichever
+lab’s probability is plugged in), <code>&quot;identical&quot;</code> (a
+probability is the same in all labs, or differs by at most
+<code>approx_tol</code>) or <code>&quot;average&quot;</code> (the model holds for
+the averages over the labs).</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a>m <span class="ot">&lt;-</span> <span class="fu">fairy_h</span>(<span class="st">&quot;p1 &gt; p2 &gt; p3&quot;</span>, <span class="at">n_p =</span> <span class="dv">3</span>)</span>
+<span id="cb12-2"><a href="#cb12-2" tabindex="-1"></a>present <span class="ot">&lt;-</span> <span class="fu">rbind</span>(<span class="fu">c</span>(<span class="cn">TRUE</span>, <span class="cn">TRUE</span>, <span class="cn">TRUE</span>),    <span class="co"># lab 1 has all three probabilities</span></span>
+<span id="cb12-3"><a href="#cb12-3" tabindex="-1"></a>                 <span class="fu">c</span>(<span class="cn">TRUE</span>, <span class="cn">FALSE</span>, <span class="cn">TRUE</span>))   <span class="co"># lab 2 has no p2</span></span>
+<span id="cb12-4"><a href="#cb12-4" tabindex="-1"></a><span class="fu">fairy_info</span>(<span class="fu">fairy_replicate_labs</span>(m, present, <span class="st">&quot;joint&quot;</span>))</span>
+<span id="cb12-5"><a href="#cb12-5" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities     volume max_bf</span></span>
+<span id="cb12-6"><a href="#cb12-6" tabindex="-1"></a><span class="co">#&gt; 1   5       12            7          0 0.08333333     12</span></span></code></pre></div>
+<p><code>fairy_replicate_items()</code> is the same for items (trials,
+stimuli, conditions): every probability has its own number of items, and
+item <em>k</em> of one probability goes with item <em>k</em> of the
+others. There is no <code>&quot;joint&quot;</code> type here, because items are
+not independent of each other.</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>h3 <span class="ot">&lt;-</span> <span class="fu">fairy_replicate_items</span>(m, <span class="at">items =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">2</span>, <span class="dv">3</span>))     <span class="co"># substitutable is the default</span></span>
+<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a><span class="fu">colnames</span>(h3)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]</span>
+<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;p_{1}^(1)&quot; &quot;p_{2}^(1)&quot; &quot;p_{3}^(1)&quot; &quot;p_{1}^(2)&quot; &quot;p_{2}^(2)&quot; &quot;p_{3}^(2)&quot; &quot;p_{3}^(3)&quot;</span></span>
+<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a><span class="fu">fairy_info</span>(h3)</span>
+<span id="cb13-5"><a href="#cb13-5" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities      volume max_bf</span></span>
+<span id="cb13-6"><a href="#cb13-6" tabindex="-1"></a><span class="co">#&gt; 1   7       14           15          0 0.004761905    210</span></span></code></pre></div>
+<p>Replication models with the same number of items for every
+probability live in the same space and can be combined.
+<code>fairy_intersect()</code>, <code>fairy_mixture()</code>,
+<code>fairy_nested()</code> and <code>fairy_compare()</code> match their
+columns by name. The package only checks that the numbers fit; that item
+<em>k</em> of one probability means the same thing as item <em>k</em> of
+another is up to you.</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a>avg  <span class="ot">&lt;-</span> <span class="fu">fairy_replicate_items</span>(m, <span class="at">items =</span> <span class="dv">2</span>, <span class="at">type =</span> <span class="st">&quot;average&quot;</span>)</span>
+<span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a>subs <span class="ot">&lt;-</span> <span class="fu">fairy_replicate_items</span>(m, <span class="at">items =</span> <span class="dv">2</span>, <span class="at">type =</span> <span class="st">&quot;substitutable&quot;</span>)</span>
+<span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a><span class="fu">fairy_nested</span>(subs, avg)                <span class="co"># the order for every combination of items implies the average</span></span>
+<span id="cb14-4"><a href="#cb14-4" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span>
+<span id="cb14-5"><a href="#cb14-5" tabindex="-1"></a><span class="fu">fairy_info</span>(<span class="fu">fairy_intersect</span>(avg, subs), <span class="at">volume =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb14-6"><a href="#cb14-6" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities volume max_bf</span></span>
+<span id="cb14-7"><a href="#cb14-7" tabindex="-1"></a><span class="co">#&gt; 1   6       10           12          0     NA     NA</span></span></code></pre></div>
 </div>
 <div id="export" class="section level1">
 <h1>Export</h1>
@@ -674,9 +687,9 @@ you.</p>
 for QTEST and for the R package multinomineq (one <code>.tar</code>
 archive with one file per model). The files are the same as the
 downloads of the app.</p>
-<div class="sourceCode" id="cb14"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a>mods <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">H1 =</span> <span class="st">&quot;p1 &gt; p2 &gt; p3&quot;</span>, <span class="at">H2 =</span> <span class="st">&quot;p1 &gt; p2; p2 = p3&quot;</span>)</span>
-<span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a><span class="fu">fairy_write_qtest</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;qtest.tar&quot;</span>)</span>
-<span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a><span class="fu">fairy_write_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;multinomineq.tar&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>mods <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">H1 =</span> <span class="st">&quot;p1 &gt; p2 &gt; p3&quot;</span>, <span class="at">H2 =</span> <span class="st">&quot;p1 &gt; p2; p2 = p3&quot;</span>)</span>
+<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="fu">fairy_write_qtest</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;qtest.tar&quot;</span>)</span>
+<span id="cb15-3"><a href="#cb15-3" tabindex="-1"></a><span class="fu">fairy_write_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;multinomineq.tar&quot;</span>)</span></code></pre></div>
 <ul>
 <li><strong>Order of the probabilities:</strong>
 <code>order = list(H1 = c(3, 1, 2))</code> makes the third probability
@@ -701,10 +714,10 @@ analyses every model in its folder and writes <code>results.csv</code>
 (Bayes factors against the unconstrained model and against the model’s
 complement), <code>posterior.csv</code> (estimates of the probabilities)
 and <code>results.html</code> (the main results as a web page):</p>
-<div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>dat <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">probability =</span> <span class="fu">c</span>(<span class="st">&quot;p1&quot;</span>, <span class="st">&quot;p2&quot;</span>, <span class="st">&quot;p3&quot;</span>), <span class="at">n =</span> <span class="fu">c</span>(<span class="dv">30</span>, <span class="dv">30</span>, <span class="dv">45</span>), <span class="at">frequency =</span> <span class="fu">c</span>(<span class="dv">21</span>, <span class="dv">12</span>, <span class="dv">9</span>))</span>
-<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="fu">fairy_write_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;multinomineq.tar&quot;</span>, <span class="at">data =</span> dat,</span>
-<span id="cb15-3"><a href="#cb15-3" tabindex="-1"></a>                         <span class="at">settings =</span> <span class="fu">list</span>(<span class="at">posterior_samples =</span> <span class="dv">5000</span>, <span class="at">bf_samples =</span> <span class="dv">10000</span>,</span>
-<span id="cb15-4"><a href="#cb15-4" tabindex="-1"></a>                                         <span class="at">burnin_post =</span> <span class="dv">10</span>, <span class="at">burnin_bf =</span> <span class="dv">5</span>, <span class="at">prior =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">1</span>), <span class="at">seed =</span> <span class="dv">1234</span>))</span></code></pre></div>
+<div class="sourceCode" id="cb16"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" tabindex="-1"></a>dat <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">probability =</span> <span class="fu">c</span>(<span class="st">&quot;p1&quot;</span>, <span class="st">&quot;p2&quot;</span>, <span class="st">&quot;p3&quot;</span>), <span class="at">n =</span> <span class="fu">c</span>(<span class="dv">30</span>, <span class="dv">30</span>, <span class="dv">45</span>), <span class="at">frequency =</span> <span class="fu">c</span>(<span class="dv">21</span>, <span class="dv">12</span>, <span class="dv">9</span>))</span>
+<span id="cb16-2"><a href="#cb16-2" tabindex="-1"></a><span class="fu">fairy_write_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">file =</span> <span class="st">&quot;multinomineq.tar&quot;</span>, <span class="at">data =</span> dat,</span>
+<span id="cb16-3"><a href="#cb16-3" tabindex="-1"></a>                         <span class="at">settings =</span> <span class="fu">list</span>(<span class="at">posterior_samples =</span> <span class="dv">5000</span>, <span class="at">bf_samples =</span> <span class="dv">10000</span>,</span>
+<span id="cb16-4"><a href="#cb16-4" tabindex="-1"></a>                                         <span class="at">burnin_post =</span> <span class="dv">10</span>, <span class="at">burnin_bf =</span> <span class="dv">5</span>, <span class="at">prior =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">1</span>), <span class="at">seed =</span> <span class="dv">1234</span>))</span></code></pre></div>
 <p><code>data</code> has one row per probability (<code>n</code>
 observations, <code>frequency</code> how often the outcome was
 observed); the numbers belong to the probability’s name, so they stay
@@ -716,10 +729,10 @@ replace. <code>fairy_multinomineq_script()</code> returns the text of
 the script alone.</p>
 <p>To run the analysis directly from R (needs the packages multinomineq
 and coda), use <code>fairy_analyze_multinomineq()</code>:</p>
-<div class="sourceCode" id="cb16"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" tabindex="-1"></a>res <span class="ot">&lt;-</span> <span class="fu">fairy_analyze_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">data =</span> dat, <span class="at">settings =</span> <span class="fu">list</span>(<span class="at">seed =</span> <span class="dv">1</span>))</span>
-<span id="cb16-2"><a href="#cb16-2" tabindex="-1"></a>res<span class="sc">$</span>results      <span class="co"># Bayes factors</span></span>
-<span id="cb16-3"><a href="#cb16-3" tabindex="-1"></a>res<span class="sc">$</span>posterior    <span class="co"># estimates of the probabilities</span></span>
-<span id="cb16-4"><a href="#cb16-4" tabindex="-1"></a>res<span class="sc">$</span>report       <span class="co"># path of results.html</span></span></code></pre></div>
+<div class="sourceCode" id="cb17"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a>res <span class="ot">&lt;-</span> <span class="fu">fairy_analyze_multinomineq</span>(mods, <span class="at">n_p =</span> <span class="dv">3</span>, <span class="at">data =</span> dat, <span class="at">settings =</span> <span class="fu">list</span>(<span class="at">seed =</span> <span class="dv">1</span>))</span>
+<span id="cb17-2"><a href="#cb17-2" tabindex="-1"></a>res<span class="sc">$</span>results      <span class="co"># Bayes factors</span></span>
+<span id="cb17-3"><a href="#cb17-3" tabindex="-1"></a>res<span class="sc">$</span>posterior    <span class="co"># estimates of the probabilities</span></span>
+<span id="cb17-4"><a href="#cb17-4" tabindex="-1"></a>res<span class="sc">$</span>report       <span class="co"># path of results.html</span></span></code></pre></div>
 <p>The Bayes factors depend on the prior (<code>prior = c(1, 1)</code>
 is the uniform prior on every probability), and the estimates have a
 Monte Carlo error: for the final numbers use more samples
@@ -813,7 +826,7 @@ factor in one row</td>
 </tr>
 <tr class="odd">
 <td align="left"><code>fairy_compare()</code></td>
-<td align="left">comparison table of a set of models (Table 3 of the
+<td align="left">comparison table of a set of models (Table 1 of the
 paper)</td>
 </tr>
 <tr class="even">
@@ -822,30 +835,36 @@ paper)</td>
 substitutable</td>
 </tr>
 <tr class="odd">
-<td align="left"><code>fairy_unpack()</code></td>
-<td align="left">unpacking across items: lists, joint / substitutable /
-identical (with tolerance) / average</td>
+<td align="left"><code>fairy_replicate_labs()</code></td>
+<td align="left">replication across labs that do not all have every
+probability: joint, substitutable, identical (with tolerance),
+average</td>
 </tr>
 <tr class="even">
+<td align="left"><code>fairy_replicate_items()</code></td>
+<td align="left">replication across items, each probability with its own
+number: substitutable, identical (with tolerance), average</td>
+</tr>
+<tr class="odd">
 <td align="left"><code>fairy_compare_vertices()</code></td>
 <td align="left">which extreme cases do models share, which are unique
 to a model</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left"><code>fairy_write_qtest()</code></td>
 <td align="left">write input files for QTEST</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code>fairy_write_multinomineq()</code></td>
 <td align="left">write input files for multinomineq: models, data,
 settings and the analysis script</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left"><code>fairy_multinomineq_script()</code></td>
 <td align="left">text of the analysis script of the multinomineq
 archive</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code>fairy_analyze_multinomineq()</code></td>
 <td align="left">run the multinomineq analysis from R: Bayes factors and
 posterior estimates</td>

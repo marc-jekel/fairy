@@ -68,7 +68,7 @@ Documentation, openable without R:
 
 - **Overview of all functions** with the constraint syntax and an example for each:
   [HTML](pkg/doc/fairy.html) / [PDF](pkg/doc/fairy.pdf), or `vignette("fairy")` after installing.
-- **Reproducing the paper and its supplement** (the cringeyness study, Tables 1-4, and the
+- **Reproducing the paper and its supplement** (the cringeyness study, Tables 1 and 2, and the
   Heuristic-Systematic Model case study), entering each model as a constraint string:
   [HTML](pkg/doc/paper-examples.html) / [PDF](pkg/doc/paper-examples.pdf), or `vignette("paper-examples")`.
 - [`pkg/README.md`](pkg/README.md): the list of all functions.

@@ -12,7 +12,7 @@
 
 <meta name="author" content="Marc Jekel" />
 
-<meta name="date" content="2026-10-28" />
+<meta name="date" content="2026-11-25" />
 
 <title>Reproducing the paper and its online supplement</title>
 
@@ -342,7 +342,7 @@ code > span.er { color: #a61717; background-color: #e3d2d2; }
 <h1 class="title toc-ignore">Reproducing the paper and its online
 supplement</h1>
 <h4 class="author">Marc Jekel</h4>
-<h4 class="date">2026-10-28</h4>
+<h4 class="date">2026-11-25</h4>
 
 
 
@@ -395,7 +395,9 @@ factor</td>
 <tr class="odd">
 <td align="left">replication models (identical, joint,
 substitutable)</td>
-<td align="left"><code>fairy_replicate()</code></td>
+<td align="left"><code>fairy_replicate()</code> (with differing labs or
+items: <code>fairy_replicate_labs()</code>,
+<code>fairy_replicate_items()</code>)</td>
 </tr>
 <tr class="even">
 <td align="left">input files for QTEST and multinomineq</td>
@@ -404,6 +406,16 @@ substitutable)</td>
 </tr>
 </tbody>
 </table>
+<p>This vignette shows the numbers from which the paper’s figures and
+tables are made, not the figures and tables themselves: the layout code
+(colours, symbols, PDF tables) is not needed for the results. To see how
+few commands reproduce every figure and table, including their PDFs, use
+the scripts on <a href="https://modeling-for-everyone.eu/posts/fairy/#reproduce" class="uri">https://modeling-for-everyone.eu/posts/fairy/#reproduce</a>
+(<code>Rscript run_all.R</code> runs all of them; some very large models
+are “not computed” by default and can be switched on at the top of the
+script: <code>list_all_vertices_model_10</code> in
+<code>Tbl_2_Replication.R</code>, <code>compute_direct</code> in
+<code>Tbl_E6_Replication.R</code>).</p>
 <div id="part-1-the-cringyness-study" class="section level1">
 <h1>Part 1: The cringyness study</h1>
 <div id="verbal-hypotheses-become-order-constraints" class="section level2">
@@ -502,7 +514,7 @@ too:</p>
 <span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a><span class="co">#&gt; [1] &quot;p1 - p3 - p6 &lt;= 0&quot;             &quot;p2 - p3 - p6 &lt;= 0&quot;            </span></span>
 <span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a><span class="co">#&gt; [3] &quot;p1 - p2 - p6 &lt;= 0&quot;             &quot;- p3 + p4 - p6 &lt;= 0&quot;          </span></span>
 <span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a><span class="co">#&gt; [5] &quot;- p1 + p2 - p3 + p4 - p6 &lt;= 0&quot; &quot;- p2 + p4 - p6 &lt;= 0&quot;</span></span></code></pre></div>
-<p>The paper counts the “edge cases” of the vertex V1 of Table 1
+<p>The paper counts the “edge cases” of the vertex V1 of Figure 3
 (<code>p1 = p4 = p5 = p6 = 1</code>, <code>p2 = p3 = 0</code>): it
 satisfies 26 of the 52 order constraints with equality, and 6 range
 constraints, 32 in all:</p>
@@ -514,13 +526,13 @@ constraints, 32 in all:</p>
 <span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a><span class="co">#&gt; order_constraints range_constraints             total </span></span>
 <span id="cb10-7"><a href="#cb10-7" tabindex="-1"></a><span class="co">#&gt;                26                 6                32</span></span></code></pre></div>
 </div>
-<div id="minimal-descriptions-via-extreme-cases-tables-1-and-2" class="section level2">
-<h2>Minimal descriptions via extreme cases (Tables 1 and 2)</h2>
+<div id="minimal-descriptions-via-extreme-cases-figures-3-and-4" class="section level2">
+<h2>Minimal descriptions via extreme cases (Figures 3 and 4)</h2>
 <p><code>fairy_words()</code> lists the vertices, writing a probability
 of 0 as “none” and of 1 as “all” (valid for a finite population). The
 row order of the underlying algorithm is arbitrary, so the rows are
 sorted. The labels are the six columns of the paper’s tables:</p>
-<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">fairy_words</span>(m<span class="sc">$</span>M4, <span class="at">labels =</span> lab)       <span class="co"># Table 1, Model 4</span></span>
+<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">fairy_words</span>(m<span class="sc">$</span>M4, <span class="at">labels =</span> lab)       <span class="co"># Figure 3, Model 4</span></span>
 <span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="co">#&gt;    illogical: children illogical: teens illogical: adults pun: children pun: teens</span></span>
 <span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a><span class="co">#&gt; V1                none             none              none          none       none</span></span>
 <span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a><span class="co">#&gt; V2                none             none              none          none       none</span></span>
@@ -556,7 +568,7 @@ swapped:</p>
 <span id="cb12-15"><a href="#cb12-15" tabindex="-1"></a><span class="co">#&gt; V5        none</span></span>
 <span id="cb12-16"><a href="#cb12-16" tabindex="-1"></a><span class="co">#&gt; V6        none</span></span>
 <span id="cb12-17"><a href="#cb12-17" tabindex="-1"></a><span class="co">#&gt; V7         all</span></span></code></pre></div>
-<p>Table 2, the 12 vertices of Model 6 (equal marginal means), contains
+<p>Figure 4, the 12 vertices of Model 6 (equal marginal means), contains
 fractions:</p>
 <div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a><span class="fu">fairy_words</span>(m<span class="sc">$</span>M6, <span class="at">labels =</span> lab)</span>
 <span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a><span class="co">#&gt;     illogical: children illogical: teens illogical: adults pun: children pun: teens</span></span>
@@ -593,12 +605,12 @@ all” and “none, …, none”):</p>
 <p>Out of the 2^6 = 64 corners of the unit cube, only 12 are allowed, so
 the mixture model is falsifiable.</p>
 </div>
-<div id="parsimony-figure-3" class="section level2">
-<h2>Parsimony (Figure 3)</h2>
+<div id="parsimony-figure-5" class="section level2">
+<h2>Parsimony (Figure 5)</h2>
 <p>The parsimony of a model is its volume inside the unit cube of all
 conceivable families of Binomial parameters. The inverse of the volume
 is the largest Bayes factor the model can reach against the
-unconstrained model (uniform prior). Figure 3 of the paper has two
+unconstrained model (uniform prior). Figure 5 of the paper has two
 rectangles, their overlap and a line segment:</p>
 <div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>I   <span class="ot">&lt;-</span> <span class="fu">fairy_h</span>(<span class="st">&quot;p1 &lt; .5; p2 &gt; .25; p2 &lt; .75&quot;</span>, <span class="at">n_p =</span> <span class="dv">2</span>)</span>
 <span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a>II  <span class="ot">&lt;-</span> <span class="fu">fairy_h</span>(<span class="st">&quot;p1 &gt; .3; p1 &lt; .7; p2 &gt; .5&quot;</span>, <span class="at">n_p =</span> <span class="dv">2</span>)</span>
@@ -623,9 +635,9 @@ that are not vertices of either rectangle:</p>
 <span id="cb16-5"><a href="#cb16-5" tabindex="-1"></a><span class="co">#&gt; [3,]   0.5  0.75</span></span>
 <span id="cb16-6"><a href="#cb16-6" tabindex="-1"></a><span class="co">#&gt; [4,]   0.3  0.75</span></span></code></pre></div>
 </div>
-<div id="model-relationships-table-3" class="section level2">
-<h2>Model relationships (Table 3)</h2>
-<p><code>fairy_compare()</code> returns the layout of Table 3: the
+<div id="model-relationships-table-1" class="section level2">
+<h2>Model relationships (Table 1)</h2>
+<p><code>fairy_compare()</code> returns the layout of Table 1: the
 diagonal gives each model’s volume, entries above the diagonal the
 volume of the overlap of two models, entries below the diagonal tell
 whether the row model is nested in (subset sign) or contains (superset
@@ -658,35 +670,20 @@ about 10^6, 720, and about 23. The values for Models 7 and 8 depend on
 the approximate-equality tolerance; with a tolerance of 0.05 the exact
 volumes give about 220 and 560,000, which the paper rounds to 200 and
 10^6.</p>
-<div id="where-table-3-of-the-manuscript-and-the-package-differ" class="section level3">
-<h3>Where Table 3 of the manuscript and the package differ</h3>
-<p>A few entries of the printed table do not agree with the exact
-computation. We list them so that the table can be checked against the
-package output (all other entries, including the diagonal, the
-<code>maxBF</code> row, and the nesting and dimension entries,
-agree):</p>
-<ul>
-<li>The overlaps of Model 10 with Models 2, 3, and 4 are printed as
-<code>.01</code>. Model 4 is nested in Model 10 (the table itself says
-so in the lower triangle), so their overlap is Model 4 itself, with
-volume 1/720 = 0.0014. The overlaps with Models 2 and 3 are 0.0028 and
-0.0025.</li>
-<li>Row 6 (Model 6), column 1 (Model 1) is printed as “nested in”, but
-Model 6 is not a subset of Model 1; their overlap is 5-dimensional.</li>
-<li>Row 7 (Model 7), column 6 (Model 6): the package finds that Model 7
-contains Model 6 (relaxing an equality can only add points), the printed
-table shows a 5-dimensional overlap. Row 10, column 3 is printed as
-5-dimensional, but the overlap of Models 3 and 10 has positive volume,
-so it is 6-dimensional.</li>
-</ul>
+<div id="checks-of-single-entries" class="section level3">
+<h3>Checks of single entries</h3>
+<p>Three relations that are easy to get wrong: Model 6 is not a subset
+of Model 1 (their overlap is 5-dimensional), Model 7 contains Model 6
+(relaxing an equality can only add points), and the overlap of Models 3
+and 10 is 6-dimensional.</p>
 <div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a><span class="fu">c</span>(<span class="at">M6_in_M1 =</span> <span class="fu">fairy_nested</span>(m<span class="sc">$</span>M6, m<span class="sc">$</span>M1), <span class="at">M6_in_M7 =</span> <span class="fu">fairy_nested</span>(m<span class="sc">$</span>M6, m<span class="sc">$</span>M7),</span>
 <span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a>  <span class="at">M3_M10_dim =</span> <span class="fu">fairy_dim</span>(<span class="fu">fairy_intersect</span>(m<span class="sc">$</span>M3, m<span class="sc">$</span>M10)))</span>
 <span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a><span class="co">#&gt;   M6_in_M1   M6_in_M7 M3_M10_dim </span></span>
 <span id="cb19-4"><a href="#cb19-4" tabindex="-1"></a><span class="co">#&gt;          0          1          6</span></span></code></pre></div>
 </div>
 </div>
-<div id="replication-models-table-4" class="section level2">
-<h2>Replication models (Table 4)</h2>
+<div id="replication-models-table-2" class="section level2">
+<h2>Replication models (Table 2)</h2>
 <p>With r = 3 labs, each with six probabilities, replication models live
 in 18 dimensions. <code>fairy_replicate()</code> builds the three
 versions of the paper:</p>
@@ -698,7 +695,7 @@ unrelated; the volume is the cube of the single-lab volume.</li>
 <li><strong>substitutable</strong>: each constraint holds whichever
 lab’s parameter is plugged in, for every term.</li>
 </ul>
-<p>The columns of Table 4 are dimension, number of vertices,
+<p>The columns of Table 2 are dimension, number of vertices,
 non-redundant inequalities, equalities, and the upper bound on the Bayes
 factor:</p>
 <div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>rep_table <span class="ot">&lt;-</span> <span class="cf">function</span>(h, <span class="at">r =</span> <span class="dv">3</span>, <span class="at">bf_substitutable =</span> <span class="cn">NULL</span>) {</span>
@@ -748,9 +745,45 @@ vignette shows the constraint count before that step
 of non-redundant inequalities:</p>
 <div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a><span class="fu">nrow</span>(<span class="fu">fairy_replicate</span>(m<span class="sc">$</span>M10, <span class="dv">3</span>, <span class="st">&quot;substitutable&quot;</span>, <span class="at">reduce =</span> <span class="cn">FALSE</span>))</span>
 <span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a><span class="co">#&gt; [1] 4032</span></span></code></pre></div>
-<p>To get the full row, including the 46,739 vertices, call
-<code>fairy_info(fairy_replicate(m$M10, 3, &quot;substitutable&quot;), volume = FALSE)</code>;
-this takes a long time.</p>
+<p>The remaining cells of this row, the 46,739 vertices and the upper
+bound on the Bayes factor, take very long (many hours) in 18 dimensions:
+<code>fairy_info(fairy_replicate(m$M10, 3, &quot;substitutable&quot;), volume = FALSE)</code>.
+The script <code>Tbl_2_Replication.R</code> reads “not computed” for
+them unless its switch <code>list_all_vertices_model_10</code> is set to
+<code>TRUE</code>.</p>
+</div>
+<div id="replication-analysis-table-e6-online-supplement-e" class="section level2">
+<h2>Replication analysis (Table E6, Online Supplement E)</h2>
+<p>Table E6 fits the replication models to the three hypothetical data
+sets (three labs, 18 probabilities). The fairy hands the model to
+multinomineq (<code>fairy_analyze_multinomineq()</code>), which returns
+the Bayesian p-value (<code>ppp</code>) and the Bayes factor against the
+unconstrained model (<code>bf_0u</code>). Here for Model 10 (the mixture
+of Models 4 and 9); the other models work the same way.</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a>labs <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="fu">c</span>(<span class="dv">60</span>, <span class="dv">64</span>, <span class="dv">68</span>, <span class="dv">60</span>, <span class="dv">50</span>, <span class="dv">38</span>), <span class="fu">c</span>(<span class="dv">150</span>, <span class="dv">160</span>, <span class="dv">170</span>, <span class="dv">150</span>, <span class="dv">125</span>, <span class="dv">95</span>), <span class="fu">c</span>(<span class="dv">44</span>, <span class="dv">40</span>, <span class="dv">36</span>, <span class="dv">50</span>, <span class="dv">60</span>, <span class="dv">70</span>))</span>
+<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a>n    <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="dv">100</span>, <span class="dv">250</span>, <span class="dv">100</span>)                       <span class="co"># observations per cell in the three labs</span></span>
+<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a>dat  <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">probability =</span> <span class="fu">paste0</span>(<span class="st">&quot;p&quot;</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">18</span>), <span class="at">n =</span> <span class="fu">rep</span>(n, <span class="at">each =</span> <span class="dv">6</span>), <span class="at">frequency =</span> <span class="fu">unlist</span>(labs))</span></code></pre></div>
+<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a>settings <span class="ot">&lt;-</span> <span class="fu">list</span>(<span class="at">bf_samples =</span> <span class="fl">1e6</span>, <span class="at">seed =</span> <span class="dv">2026</span>)</span>
+<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a><span class="co"># identical replication model: six probabilities shared by all labs</span></span>
+<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a>id <span class="ot">&lt;-</span> <span class="fu">fairy_analyze_multinomineq</span>(<span class="fu">list</span>(<span class="at">model =</span> <span class="fu">fairy_replicate</span>(m<span class="sc">$</span>M10, <span class="dv">3</span>, <span class="st">&quot;identical&quot;</span>)), <span class="at">data =</span> dat, <span class="at">n_p =</span> <span class="dv">18</span>, <span class="at">settings =</span> settings)<span class="sc">$</span>results</span>
+<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a><span class="fu">c</span>(<span class="at">Bp =</span> id<span class="sc">$</span>ppp, <span class="at">BF =</span> id<span class="sc">$</span>bf_0u)</span>
+<span id="cb26-5"><a href="#cb26-5" tabindex="-1"></a><span class="co">#&gt;           Bp           BF </span></span>
+<span id="cb26-6"><a href="#cb26-6" tabindex="-1"></a><span class="co">#&gt; 0.000000e+00 2.478926e-10</span></span>
+<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a></span>
+<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a><span class="co"># joint replication model: the labs are independent, so its Bayes factor is the product of the three single-lab Bayes factors</span></span>
+<span id="cb26-9"><a href="#cb26-9" tabindex="-1"></a>lab_bf <span class="ot">&lt;-</span> <span class="fu">sapply</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>, <span class="cf">function</span>(k) {</span>
+<span id="cb26-10"><a href="#cb26-10" tabindex="-1"></a>  d <span class="ot">&lt;-</span> dat[(<span class="dv">6</span> <span class="sc">*</span> k <span class="sc">-</span> <span class="dv">5</span>)<span class="sc">:</span>(<span class="dv">6</span> <span class="sc">*</span> k), ]; d<span class="sc">$</span>probability <span class="ot">&lt;-</span> <span class="fu">paste0</span>(<span class="st">&quot;p&quot;</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>)</span>
+<span id="cb26-11"><a href="#cb26-11" tabindex="-1"></a>  <span class="fu">fairy_analyze_multinomineq</span>(<span class="fu">list</span>(<span class="at">model =</span> m<span class="sc">$</span>M10), <span class="at">data =</span> d, <span class="at">n_p =</span> <span class="dv">6</span>, <span class="at">settings =</span> settings)<span class="sc">$</span>results<span class="sc">$</span>bf_0u</span>
+<span id="cb26-12"><a href="#cb26-12" tabindex="-1"></a>})</span>
+<span id="cb26-13"><a href="#cb26-13" tabindex="-1"></a><span class="fu">prod</span>(lab_bf)</span>
+<span id="cb26-14"><a href="#cb26-14" tabindex="-1"></a><span class="co">#&gt; [1] 11381.45</span></span></code></pre></div>
+<p>The Bayesian p-value of the joint model and both values of the
+substitutable model need the 18-dimensional posterior. This is fast for
+Model 4 but takes many hours for the largest models, so the script
+<code>Tbl_E6_Replication.R</code> reads “not computed” for these cells
+unless <code>compute_direct</code> is set to <code>TRUE</code>. (Model 6
+of Tables E3 and E5 has an exact equality, which multinomineq
+approximates by a thin slab around it, so its values are estimates.)</p>
 </div>
 </div>
 <div id="part-2-the-heuristic-systematic-model-online-supplement" class="section level1">
@@ -761,71 +794,71 @@ as constraint strings. In the 2 x 2 design the four probabilities are
 big or small gap, weak or strong argument. For the cue-congruence models
 the six probabilities <code>PiW, PnW, PcW, PiS, PnS, PcS</code> are
 <code>p1</code> to <code>p6</code>.</p>
-<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a>hsm <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">c</span>(</span>
-<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a>  <span class="at">pred1    =</span> <span class="st">&quot;p1 &lt; p2; p3 &lt; p4&quot;</span>,                                  <span class="co"># stronger arguments never hurt</span></span>
-<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a>  <span class="at">pred2    =</span> <span class="st">&quot;p1 &lt; p3; p2 &lt; p4&quot;</span>,                                  <span class="co"># a smaller gap never hurts</span></span>
-<span id="cb25-4"><a href="#cb25-4" tabindex="-1"></a>  <span class="at">pred3    =</span> <span class="st">&quot;p1 &lt; p2 &lt; p4; p1 &lt; p3 &lt; p4&quot;</span>,                        <span class="co"># both</span></span>
-<span id="cb25-5"><a href="#cb25-5" tabindex="-1"></a>  <span class="at">pred6    =</span> <span class="st">&quot;p1 &lt; p2 &lt; p3; p4 &lt; p5 &lt; p6; p7 &lt; p8 &lt; p9; p1 &lt; p4 &lt; p7; p2 &lt; p5 &lt; p8; p3 &lt; p6 &lt; p9&quot;</span>,</span>
-<span id="cb25-6"><a href="#cb25-6" tabindex="-1"></a>  <span class="at">override =</span> <span class="st">&quot;p6 &gt; p3 &gt; p2 = p1; p6 &gt; p4 = p5 &gt; p2&quot;</span>,</span>
-<span id="cb25-7"><a href="#cb25-7" tabindex="-1"></a>  <span class="at">tradeoff =</span> <span class="st">&quot;p6 &gt; p3 &gt; p2 &gt; p1; p6 &gt; p5 &gt; p4 &gt; p1; p5 &gt; p2&quot;</span>,</span>
-<span id="cb25-8"><a href="#cb25-8" tabindex="-1"></a>  <span class="at">ttb      =</span> <span class="st">&quot;p1 = 0; p4 = 0; p2 = 1; p5 = 1; p3 = 1; p6 = 1&quot;</span>    <span class="co"># take the best</span></span>
-<span id="cb25-9"><a href="#cb25-9" tabindex="-1"></a>), fairy_h)</span>
-<span id="cb25-10"><a href="#cb25-10" tabindex="-1"></a>hsm<span class="sc">$</span>override_ttb_mixture <span class="ot">&lt;-</span> <span class="fu">fairy_mixture</span>(hsm<span class="sc">$</span>override, hsm<span class="sc">$</span>ttb)</span>
-<span id="cb25-11"><a href="#cb25-11" tabindex="-1"></a>lab4 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;big, weak&quot;</span>, <span class="st">&quot;big, strong&quot;</span>, <span class="st">&quot;small, weak&quot;</span>, <span class="st">&quot;small, strong&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb27"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" tabindex="-1"></a>hsm <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">c</span>(</span>
+<span id="cb27-2"><a href="#cb27-2" tabindex="-1"></a>  <span class="at">pred1    =</span> <span class="st">&quot;p1 &lt; p2; p3 &lt; p4&quot;</span>,                                  <span class="co"># stronger arguments never hurt</span></span>
+<span id="cb27-3"><a href="#cb27-3" tabindex="-1"></a>  <span class="at">pred2    =</span> <span class="st">&quot;p1 &lt; p3; p2 &lt; p4&quot;</span>,                                  <span class="co"># a smaller gap never hurts</span></span>
+<span id="cb27-4"><a href="#cb27-4" tabindex="-1"></a>  <span class="at">pred3    =</span> <span class="st">&quot;p1 &lt; p2 &lt; p4; p1 &lt; p3 &lt; p4&quot;</span>,                        <span class="co"># both</span></span>
+<span id="cb27-5"><a href="#cb27-5" tabindex="-1"></a>  <span class="at">pred6    =</span> <span class="st">&quot;p1 &lt; p2 &lt; p3; p4 &lt; p5 &lt; p6; p7 &lt; p8 &lt; p9; p1 &lt; p4 &lt; p7; p2 &lt; p5 &lt; p8; p3 &lt; p6 &lt; p9&quot;</span>,</span>
+<span id="cb27-6"><a href="#cb27-6" tabindex="-1"></a>  <span class="at">override =</span> <span class="st">&quot;p6 &gt; p3 &gt; p2 = p1; p6 &gt; p4 = p5 &gt; p2&quot;</span>,</span>
+<span id="cb27-7"><a href="#cb27-7" tabindex="-1"></a>  <span class="at">tradeoff =</span> <span class="st">&quot;p6 &gt; p3 &gt; p2 &gt; p1; p6 &gt; p5 &gt; p4 &gt; p1; p5 &gt; p2&quot;</span>,</span>
+<span id="cb27-8"><a href="#cb27-8" tabindex="-1"></a>  <span class="at">ttb      =</span> <span class="st">&quot;p1 = 0; p4 = 0; p2 = 1; p5 = 1; p3 = 1; p6 = 1&quot;</span>    <span class="co"># take the best</span></span>
+<span id="cb27-9"><a href="#cb27-9" tabindex="-1"></a>), fairy_h)</span>
+<span id="cb27-10"><a href="#cb27-10" tabindex="-1"></a>hsm<span class="sc">$</span>override_ttb_mixture <span class="ot">&lt;-</span> <span class="fu">fairy_mixture</span>(hsm<span class="sc">$</span>override, hsm<span class="sc">$</span>ttb)</span>
+<span id="cb27-11"><a href="#cb27-11" tabindex="-1"></a>lab4 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;big, weak&quot;</span>, <span class="st">&quot;big, strong&quot;</span>, <span class="st">&quot;small, weak&quot;</span>, <span class="st">&quot;small, strong&quot;</span>)</span></code></pre></div>
 <p>Prediction 1 says stronger arguments never reduce the share who act;
 prediction 2 says a smaller gap never does. Each has nine extreme cases
-(Tables A1 and A2) and takes up a quarter of the cube:</p>
-<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred1, <span class="at">labels =</span> lab4)    <span class="co"># Table A1</span></span>
-<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
-<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
-<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
-<span id="cb26-5"><a href="#cb26-5" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all           all</span></span>
-<span id="cb26-6"><a href="#cb26-6" tabindex="-1"></a><span class="co">#&gt; V4      none         all        none          none</span></span>
-<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a><span class="co">#&gt; V5      none         all        none           all</span></span>
-<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a><span class="co">#&gt; V6      none         all         all           all</span></span>
-<span id="cb26-9"><a href="#cb26-9" tabindex="-1"></a><span class="co">#&gt; V7       all         all        none          none</span></span>
-<span id="cb26-10"><a href="#cb26-10" tabindex="-1"></a><span class="co">#&gt; V8       all         all        none           all</span></span>
-<span id="cb26-11"><a href="#cb26-11" tabindex="-1"></a><span class="co">#&gt; V9       all         all         all           all</span></span>
-<span id="cb26-12"><a href="#cb26-12" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred2, <span class="at">labels =</span> lab4)    <span class="co"># Table A2</span></span>
-<span id="cb26-13"><a href="#cb26-13" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
-<span id="cb26-14"><a href="#cb26-14" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
-<span id="cb26-15"><a href="#cb26-15" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
-<span id="cb26-16"><a href="#cb26-16" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all          none</span></span>
-<span id="cb26-17"><a href="#cb26-17" tabindex="-1"></a><span class="co">#&gt; V4      none        none         all           all</span></span>
-<span id="cb26-18"><a href="#cb26-18" tabindex="-1"></a><span class="co">#&gt; V5      none         all        none           all</span></span>
-<span id="cb26-19"><a href="#cb26-19" tabindex="-1"></a><span class="co">#&gt; V6      none         all         all           all</span></span>
-<span id="cb26-20"><a href="#cb26-20" tabindex="-1"></a><span class="co">#&gt; V7       all        none         all          none</span></span>
-<span id="cb26-21"><a href="#cb26-21" tabindex="-1"></a><span class="co">#&gt; V8       all        none         all           all</span></span>
-<span id="cb26-22"><a href="#cb26-22" tabindex="-1"></a><span class="co">#&gt; V9       all         all         all           all</span></span>
-<span id="cb26-23"><a href="#cb26-23" tabindex="-1"></a><span class="fu">sapply</span>(hsm[<span class="fu">c</span>(<span class="st">&quot;pred1&quot;</span>, <span class="st">&quot;pred2&quot;</span>)], fairy_max_bf)</span>
-<span id="cb26-24"><a href="#cb26-24" tabindex="-1"></a><span class="co">#&gt; pred1 pred2 </span></span>
-<span id="cb26-25"><a href="#cb26-25" tabindex="-1"></a><span class="co">#&gt;     4     4</span></span></code></pre></div>
-<p>Their combination, Prediction 3, has six extreme cases (Table A3), a
+(Tables F1 and F2) and takes up a quarter of the cube:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred1, <span class="at">labels =</span> lab4)    <span class="co"># Table F1</span></span>
+<span id="cb28-2"><a href="#cb28-2" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
+<span id="cb28-3"><a href="#cb28-3" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
+<span id="cb28-4"><a href="#cb28-4" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
+<span id="cb28-5"><a href="#cb28-5" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all           all</span></span>
+<span id="cb28-6"><a href="#cb28-6" tabindex="-1"></a><span class="co">#&gt; V4      none         all        none          none</span></span>
+<span id="cb28-7"><a href="#cb28-7" tabindex="-1"></a><span class="co">#&gt; V5      none         all        none           all</span></span>
+<span id="cb28-8"><a href="#cb28-8" tabindex="-1"></a><span class="co">#&gt; V6      none         all         all           all</span></span>
+<span id="cb28-9"><a href="#cb28-9" tabindex="-1"></a><span class="co">#&gt; V7       all         all        none          none</span></span>
+<span id="cb28-10"><a href="#cb28-10" tabindex="-1"></a><span class="co">#&gt; V8       all         all        none           all</span></span>
+<span id="cb28-11"><a href="#cb28-11" tabindex="-1"></a><span class="co">#&gt; V9       all         all         all           all</span></span>
+<span id="cb28-12"><a href="#cb28-12" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred2, <span class="at">labels =</span> lab4)    <span class="co"># Table F2</span></span>
+<span id="cb28-13"><a href="#cb28-13" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
+<span id="cb28-14"><a href="#cb28-14" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
+<span id="cb28-15"><a href="#cb28-15" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
+<span id="cb28-16"><a href="#cb28-16" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all          none</span></span>
+<span id="cb28-17"><a href="#cb28-17" tabindex="-1"></a><span class="co">#&gt; V4      none        none         all           all</span></span>
+<span id="cb28-18"><a href="#cb28-18" tabindex="-1"></a><span class="co">#&gt; V5      none         all        none           all</span></span>
+<span id="cb28-19"><a href="#cb28-19" tabindex="-1"></a><span class="co">#&gt; V6      none         all         all           all</span></span>
+<span id="cb28-20"><a href="#cb28-20" tabindex="-1"></a><span class="co">#&gt; V7       all        none         all          none</span></span>
+<span id="cb28-21"><a href="#cb28-21" tabindex="-1"></a><span class="co">#&gt; V8       all        none         all           all</span></span>
+<span id="cb28-22"><a href="#cb28-22" tabindex="-1"></a><span class="co">#&gt; V9       all         all         all           all</span></span>
+<span id="cb28-23"><a href="#cb28-23" tabindex="-1"></a><span class="fu">sapply</span>(hsm[<span class="fu">c</span>(<span class="st">&quot;pred1&quot;</span>, <span class="st">&quot;pred2&quot;</span>)], fairy_max_bf)</span>
+<span id="cb28-24"><a href="#cb28-24" tabindex="-1"></a><span class="co">#&gt; pred1 pred2 </span></span>
+<span id="cb28-25"><a href="#cb28-25" tabindex="-1"></a><span class="co">#&gt;     4     4</span></span></code></pre></div>
+<p>Their combination, Prediction 3, has six extreme cases (Table F3), a
 volume of 1/12 and a largest Bayes factor of 12:</p>
-<div class="sourceCode" id="cb27"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred3, <span class="at">labels =</span> lab4)    <span class="co"># Table A3</span></span>
-<span id="cb27-2"><a href="#cb27-2" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
-<span id="cb27-3"><a href="#cb27-3" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
-<span id="cb27-4"><a href="#cb27-4" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
-<span id="cb27-5"><a href="#cb27-5" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all           all</span></span>
-<span id="cb27-6"><a href="#cb27-6" tabindex="-1"></a><span class="co">#&gt; V4      none         all        none           all</span></span>
-<span id="cb27-7"><a href="#cb27-7" tabindex="-1"></a><span class="co">#&gt; V5      none         all         all           all</span></span>
-<span id="cb27-8"><a href="#cb27-8" tabindex="-1"></a><span class="co">#&gt; V6       all         all         all           all</span></span>
-<span id="cb27-9"><a href="#cb27-9" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>pred3)</span>
-<span id="cb27-10"><a href="#cb27-10" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities     volume max_bf</span></span>
-<span id="cb27-11"><a href="#cb27-11" tabindex="-1"></a><span class="co">#&gt; 1   4        6            6          0 0.08333333     12</span></span></code></pre></div>
+<div class="sourceCode" id="cb29"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>pred3, <span class="at">labels =</span> lab4)    <span class="co"># Table F3</span></span>
+<span id="cb29-2"><a href="#cb29-2" tabindex="-1"></a><span class="co">#&gt;    big, weak big, strong small, weak small, strong</span></span>
+<span id="cb29-3"><a href="#cb29-3" tabindex="-1"></a><span class="co">#&gt; V1      none        none        none          none</span></span>
+<span id="cb29-4"><a href="#cb29-4" tabindex="-1"></a><span class="co">#&gt; V2      none        none        none           all</span></span>
+<span id="cb29-5"><a href="#cb29-5" tabindex="-1"></a><span class="co">#&gt; V3      none        none         all           all</span></span>
+<span id="cb29-6"><a href="#cb29-6" tabindex="-1"></a><span class="co">#&gt; V4      none         all        none           all</span></span>
+<span id="cb29-7"><a href="#cb29-7" tabindex="-1"></a><span class="co">#&gt; V5      none         all         all           all</span></span>
+<span id="cb29-8"><a href="#cb29-8" tabindex="-1"></a><span class="co">#&gt; V6       all         all         all           all</span></span>
+<span id="cb29-9"><a href="#cb29-9" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>pred3)</span>
+<span id="cb29-10"><a href="#cb29-10" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities     volume max_bf</span></span>
+<span id="cb29-11"><a href="#cb29-11" tabindex="-1"></a><span class="co">#&gt; 1   4        6            6          0 0.08333333     12</span></span></code></pre></div>
 <p>All six are vertices of both predictions, so intersecting the
 predictions adds no new extreme case:</p>
-<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a><span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>pred3, hsm<span class="sc">$</span>pred1) <span class="sc">&amp;&amp;</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>pred3, hsm<span class="sc">$</span>pred2)</span>
-<span id="cb28-2"><a href="#cb28-2" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
+<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a><span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>pred3, hsm<span class="sc">$</span>pred1) <span class="sc">&amp;&amp;</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>pred3, hsm<span class="sc">$</span>pred2)</span>
+<span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
 <div id="two-populations" class="section level2">
 <h2>Two populations</h2>
 <p>If Prediction 3 must hold jointly in two populations, the bound is
 <code>12^2 = 144</code>. If it holds with substitutable parameters, it
 is 420:</p>
-<div class="sourceCode" id="cb29"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" tabindex="-1"></a><span class="fu">c</span>(<span class="at">joint =</span> <span class="fu">fairy_max_bf</span>(<span class="fu">fairy_replicate</span>(hsm<span class="sc">$</span>pred3, <span class="dv">2</span>, <span class="st">&quot;joint&quot;</span>)),</span>
-<span id="cb29-2"><a href="#cb29-2" tabindex="-1"></a>  <span class="at">substitutable =</span> <span class="fu">fairy_max_bf</span>(<span class="fu">fairy_replicate</span>(hsm<span class="sc">$</span>pred3, <span class="dv">2</span>, <span class="st">&quot;substitutable&quot;</span>)))</span>
-<span id="cb29-3"><a href="#cb29-3" tabindex="-1"></a><span class="co">#&gt;         joint substitutable </span></span>
-<span id="cb29-4"><a href="#cb29-4" tabindex="-1"></a><span class="co">#&gt;           144           420</span></span></code></pre></div>
+<div class="sourceCode" id="cb31"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" tabindex="-1"></a><span class="fu">c</span>(<span class="at">joint =</span> <span class="fu">fairy_max_bf</span>(<span class="fu">fairy_replicate</span>(hsm<span class="sc">$</span>pred3, <span class="dv">2</span>, <span class="st">&quot;joint&quot;</span>)),</span>
+<span id="cb31-2"><a href="#cb31-2" tabindex="-1"></a>  <span class="at">substitutable =</span> <span class="fu">fairy_max_bf</span>(<span class="fu">fairy_replicate</span>(hsm<span class="sc">$</span>pred3, <span class="dv">2</span>, <span class="st">&quot;substitutable&quot;</span>)))</span>
+<span id="cb31-3"><a href="#cb31-3" tabindex="-1"></a><span class="co">#&gt;         joint substitutable </span></span>
+<span id="cb31-4"><a href="#cb31-4" tabindex="-1"></a><span class="co">#&gt;           144           420</span></span></code></pre></div>
 </div>
 <div id="a-3-by-3-design" class="section level2">
 <h2>A 3-by-3 design</h2>
@@ -833,62 +866,62 @@ is 420:</p>
 The twelve non-redundant order constraints of equation (6) plus two
 range constraints give a bound of about 8,600 (8,640), about 60 times
 the bound 144 of the two-population replication:</p>
-<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>pred6)</span>
-<span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities       volume max_bf</span></span>
-<span id="cb30-3"><a href="#cb30-3" tabindex="-1"></a><span class="co">#&gt; 1   9       20           14          0 0.0001157407   8640</span></span>
-<span id="cb30-4"><a href="#cb30-4" tabindex="-1"></a><span class="fu">fairy_max_bf</span>(hsm<span class="sc">$</span>pred6) <span class="sc">/</span> <span class="dv">144</span></span>
-<span id="cb30-5"><a href="#cb30-5" tabindex="-1"></a><span class="co">#&gt; [1] 60</span></span></code></pre></div>
+<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>pred6)</span>
+<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities       volume max_bf</span></span>
+<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a><span class="co">#&gt; 1   9       20           14          0 0.0001157407   8640</span></span>
+<span id="cb32-4"><a href="#cb32-4" tabindex="-1"></a><span class="fu">fairy_max_bf</span>(hsm<span class="sc">$</span>pred6) <span class="sc">/</span> <span class="dv">144</span></span>
+<span id="cb32-5"><a href="#cb32-5" tabindex="-1"></a><span class="co">#&gt; [1] 60</span></span></code></pre></div>
 </div>
 <div id="cue-congruence-override-trade-off-and-take-the-best" class="section level2">
 <h2>Cue congruence: Override, Trade-off, and take-the-best</h2>
 <p>The six probabilities are <code>PiW, PnW, PcW, PiS, PnS, PcS</code>
 (incongruent, no, or congruent cues; weak or strong arguments). The
 Override Model (equation 7) contains two equalities and so has volume
-zero. Table A4 (top) lists its six extreme cases; take-the-best (bottom)
+zero. Table F4 (top) lists its six extreme cases; take-the-best (bottom)
 is a single point:</p>
-<div class="sourceCode" id="cb31"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" tabindex="-1"></a>lab6 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;inc, weak&quot;</span>, <span class="st">&quot;no, weak&quot;</span>, <span class="st">&quot;con, weak&quot;</span>, <span class="st">&quot;inc, strong&quot;</span>, <span class="st">&quot;no, strong&quot;</span>, <span class="st">&quot;con, strong&quot;</span>)</span>
-<span id="cb31-2"><a href="#cb31-2" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>override, <span class="at">labels =</span> lab6)       <span class="co"># Table A4, top</span></span>
-<span id="cb31-3"><a href="#cb31-3" tabindex="-1"></a><span class="co">#&gt;    inc, weak no, weak con, weak inc, strong no, strong con, strong</span></span>
-<span id="cb31-4"><a href="#cb31-4" tabindex="-1"></a><span class="co">#&gt; V1      none     none      none        none       none        none</span></span>
-<span id="cb31-5"><a href="#cb31-5" tabindex="-1"></a><span class="co">#&gt; V2      none     none      none        none       none         all</span></span>
-<span id="cb31-6"><a href="#cb31-6" tabindex="-1"></a><span class="co">#&gt; V3      none     none      none         all        all         all</span></span>
-<span id="cb31-7"><a href="#cb31-7" tabindex="-1"></a><span class="co">#&gt; V4      none     none       all        none       none         all</span></span>
-<span id="cb31-8"><a href="#cb31-8" tabindex="-1"></a><span class="co">#&gt; V5      none     none       all         all        all         all</span></span>
-<span id="cb31-9"><a href="#cb31-9" tabindex="-1"></a><span class="co">#&gt; V6       all      all       all         all        all         all</span></span>
-<span id="cb31-10"><a href="#cb31-10" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>ttb, <span class="at">labels =</span> lab6)            <span class="co"># Table A4, bottom</span></span>
-<span id="cb31-11"><a href="#cb31-11" tabindex="-1"></a><span class="co">#&gt;    inc, weak no, weak con, weak inc, strong no, strong con, strong</span></span>
-<span id="cb31-12"><a href="#cb31-12" tabindex="-1"></a><span class="co">#&gt; V1      none      all       all        none        all         all</span></span>
-<span id="cb31-13"><a href="#cb31-13" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>override)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;volume&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
-<span id="cb31-14"><a href="#cb31-14" tabindex="-1"></a><span class="co">#&gt;   dim vertices volume max_bf</span></span>
-<span id="cb31-15"><a href="#cb31-15" tabindex="-1"></a><span class="co">#&gt; 1   4        6      0    Inf</span></span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" tabindex="-1"></a>lab6 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;inc, weak&quot;</span>, <span class="st">&quot;no, weak&quot;</span>, <span class="st">&quot;con, weak&quot;</span>, <span class="st">&quot;inc, strong&quot;</span>, <span class="st">&quot;no, strong&quot;</span>, <span class="st">&quot;con, strong&quot;</span>)</span>
+<span id="cb33-2"><a href="#cb33-2" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>override, <span class="at">labels =</span> lab6)       <span class="co"># Table F4, top</span></span>
+<span id="cb33-3"><a href="#cb33-3" tabindex="-1"></a><span class="co">#&gt;    inc, weak no, weak con, weak inc, strong no, strong con, strong</span></span>
+<span id="cb33-4"><a href="#cb33-4" tabindex="-1"></a><span class="co">#&gt; V1      none     none      none        none       none        none</span></span>
+<span id="cb33-5"><a href="#cb33-5" tabindex="-1"></a><span class="co">#&gt; V2      none     none      none        none       none         all</span></span>
+<span id="cb33-6"><a href="#cb33-6" tabindex="-1"></a><span class="co">#&gt; V3      none     none      none         all        all         all</span></span>
+<span id="cb33-7"><a href="#cb33-7" tabindex="-1"></a><span class="co">#&gt; V4      none     none       all        none       none         all</span></span>
+<span id="cb33-8"><a href="#cb33-8" tabindex="-1"></a><span class="co">#&gt; V5      none     none       all         all        all         all</span></span>
+<span id="cb33-9"><a href="#cb33-9" tabindex="-1"></a><span class="co">#&gt; V6       all      all       all         all        all         all</span></span>
+<span id="cb33-10"><a href="#cb33-10" tabindex="-1"></a><span class="fu">fairy_words</span>(hsm<span class="sc">$</span>ttb, <span class="at">labels =</span> lab6)            <span class="co"># Table F4, bottom</span></span>
+<span id="cb33-11"><a href="#cb33-11" tabindex="-1"></a><span class="co">#&gt;    inc, weak no, weak con, weak inc, strong no, strong con, strong</span></span>
+<span id="cb33-12"><a href="#cb33-12" tabindex="-1"></a><span class="co">#&gt; V1      none      all       all        none        all         all</span></span>
+<span id="cb33-13"><a href="#cb33-13" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>override)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;volume&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
+<span id="cb33-14"><a href="#cb33-14" tabindex="-1"></a><span class="co">#&gt;   dim vertices volume max_bf</span></span>
+<span id="cb33-15"><a href="#cb33-15" tabindex="-1"></a><span class="co">#&gt; 1   4        6      0    Inf</span></span></code></pre></div>
 <p>The Trade-off Model (equation 8) has 10 vertices and a bound of 144.
 The Override Model is nested in it, but take-the-best violates the
 Override Model:</p>
-<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>tradeoff)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
-<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a><span class="co">#&gt;   dim vertices max_bf</span></span>
-<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a><span class="co">#&gt; 1   6       10    144</span></span>
-<span id="cb32-4"><a href="#cb32-4" tabindex="-1"></a><span class="fu">c</span>(<span class="at">override_in_tradeoff =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>override, hsm<span class="sc">$</span>tradeoff),</span>
-<span id="cb32-5"><a href="#cb32-5" tabindex="-1"></a>  <span class="at">tradeoff_in_override =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>tradeoff, hsm<span class="sc">$</span>override),</span>
-<span id="cb32-6"><a href="#cb32-6" tabindex="-1"></a>  <span class="at">ttb_in_override =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>ttb, hsm<span class="sc">$</span>override))</span>
-<span id="cb32-7"><a href="#cb32-7" tabindex="-1"></a><span class="co">#&gt; override_in_tradeoff tradeoff_in_override      ttb_in_override </span></span>
-<span id="cb32-8"><a href="#cb32-8" tabindex="-1"></a><span class="co">#&gt;                 TRUE                FALSE                FALSE</span></span></code></pre></div>
+<div class="sourceCode" id="cb34"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" tabindex="-1"></a><span class="fu">fairy_info</span>(hsm<span class="sc">$</span>tradeoff)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
+<span id="cb34-2"><a href="#cb34-2" tabindex="-1"></a><span class="co">#&gt;   dim vertices max_bf</span></span>
+<span id="cb34-3"><a href="#cb34-3" tabindex="-1"></a><span class="co">#&gt; 1   6       10    144</span></span>
+<span id="cb34-4"><a href="#cb34-4" tabindex="-1"></a><span class="fu">c</span>(<span class="at">override_in_tradeoff =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>override, hsm<span class="sc">$</span>tradeoff),</span>
+<span id="cb34-5"><a href="#cb34-5" tabindex="-1"></a>  <span class="at">tradeoff_in_override =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>tradeoff, hsm<span class="sc">$</span>override),</span>
+<span id="cb34-6"><a href="#cb34-6" tabindex="-1"></a>  <span class="at">ttb_in_override =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>ttb, hsm<span class="sc">$</span>override))</span>
+<span id="cb34-7"><a href="#cb34-7" tabindex="-1"></a><span class="co">#&gt; override_in_tradeoff tradeoff_in_override      ttb_in_override </span></span>
+<span id="cb34-8"><a href="#cb34-8" tabindex="-1"></a><span class="co">#&gt;                 TRUE                FALSE                FALSE</span></span></code></pre></div>
 <p>Finally, the mixture of the Override Model and take-the-best adds the
 one vertex “none, all, all, none, all, all”. It keeps one equality
 (<code>PnW + PiS = PiW + PnS</code>), so its volume is zero and there is
 no upper bound on the Bayes factor. Both components are nested in it
 (equation 10):</p>
-<div class="sourceCode" id="cb33"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" tabindex="-1"></a>mixture <span class="ot">&lt;-</span> hsm<span class="sc">$</span>override_ttb_mixture</span>
-<span id="cb33-2"><a href="#cb33-2" tabindex="-1"></a><span class="fu">fairy_constraints</span>(mixture, <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;PiW&quot;</span>, <span class="st">&quot;PnW&quot;</span>, <span class="st">&quot;PcW&quot;</span>, <span class="st">&quot;PiS&quot;</span>, <span class="st">&quot;PnS&quot;</span>, <span class="st">&quot;PcS&quot;</span>))</span>
-<span id="cb33-3"><a href="#cb33-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;- PiW + PnW + PiS - PnS = 0&quot;  &quot;PiW - PiS &lt;= 0&quot;              </span></span>
-<span id="cb33-4"><a href="#cb33-4" tabindex="-1"></a><span class="co">#&gt; [3] &quot;PnW - PcW &lt;= 0&quot;               &quot;- PiW + PnW + PiS - PcS &lt;= 0&quot;</span></span>
-<span id="cb33-5"><a href="#cb33-5" tabindex="-1"></a><span class="co">#&gt; [5] &quot;PcW - PcS &lt;= 0&quot;               &quot;PcS &lt;= 1&quot;                    </span></span>
-<span id="cb33-6"><a href="#cb33-6" tabindex="-1"></a><span class="co">#&gt; [7] &quot;- PiW &lt;= 0&quot;                   &quot;PiW - PnW &lt;= 0&quot;</span></span>
-<span id="cb33-7"><a href="#cb33-7" tabindex="-1"></a><span class="fu">c</span>(<span class="at">override_nested =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>override, mixture), <span class="at">ttb_nested =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>ttb, mixture))</span>
-<span id="cb33-8"><a href="#cb33-8" tabindex="-1"></a><span class="co">#&gt; override_nested      ttb_nested </span></span>
-<span id="cb33-9"><a href="#cb33-9" tabindex="-1"></a><span class="co">#&gt;            TRUE            TRUE</span></span>
-<span id="cb33-10"><a href="#cb33-10" tabindex="-1"></a><span class="fu">fairy_info</span>(mixture)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;inequalities&quot;</span>, <span class="st">&quot;equalities&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
-<span id="cb33-11"><a href="#cb33-11" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities max_bf</span></span>
-<span id="cb33-12"><a href="#cb33-12" tabindex="-1"></a><span class="co">#&gt; 1   5        7            7          1    Inf</span></span></code></pre></div>
+<div class="sourceCode" id="cb35"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" tabindex="-1"></a>mixture <span class="ot">&lt;-</span> hsm<span class="sc">$</span>override_ttb_mixture</span>
+<span id="cb35-2"><a href="#cb35-2" tabindex="-1"></a><span class="fu">fairy_constraints</span>(mixture, <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;PiW&quot;</span>, <span class="st">&quot;PnW&quot;</span>, <span class="st">&quot;PcW&quot;</span>, <span class="st">&quot;PiS&quot;</span>, <span class="st">&quot;PnS&quot;</span>, <span class="st">&quot;PcS&quot;</span>))</span>
+<span id="cb35-3"><a href="#cb35-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;- PiW + PnW + PiS - PnS = 0&quot;  &quot;PiW - PiS &lt;= 0&quot;              </span></span>
+<span id="cb35-4"><a href="#cb35-4" tabindex="-1"></a><span class="co">#&gt; [3] &quot;PnW - PcW &lt;= 0&quot;               &quot;- PiW + PnW + PiS - PcS &lt;= 0&quot;</span></span>
+<span id="cb35-5"><a href="#cb35-5" tabindex="-1"></a><span class="co">#&gt; [5] &quot;PcW - PcS &lt;= 0&quot;               &quot;PcS &lt;= 1&quot;                    </span></span>
+<span id="cb35-6"><a href="#cb35-6" tabindex="-1"></a><span class="co">#&gt; [7] &quot;- PiW &lt;= 0&quot;                   &quot;PiW - PnW &lt;= 0&quot;</span></span>
+<span id="cb35-7"><a href="#cb35-7" tabindex="-1"></a><span class="fu">c</span>(<span class="at">override_nested =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>override, mixture), <span class="at">ttb_nested =</span> <span class="fu">fairy_nested</span>(hsm<span class="sc">$</span>ttb, mixture))</span>
+<span id="cb35-8"><a href="#cb35-8" tabindex="-1"></a><span class="co">#&gt; override_nested      ttb_nested </span></span>
+<span id="cb35-9"><a href="#cb35-9" tabindex="-1"></a><span class="co">#&gt;            TRUE            TRUE</span></span>
+<span id="cb35-10"><a href="#cb35-10" tabindex="-1"></a><span class="fu">fairy_info</span>(mixture)[, <span class="fu">c</span>(<span class="st">&quot;dim&quot;</span>, <span class="st">&quot;vertices&quot;</span>, <span class="st">&quot;inequalities&quot;</span>, <span class="st">&quot;equalities&quot;</span>, <span class="st">&quot;max_bf&quot;</span>)]</span>
+<span id="cb35-11"><a href="#cb35-11" tabindex="-1"></a><span class="co">#&gt;   dim vertices inequalities equalities max_bf</span></span>
+<span id="cb35-12"><a href="#cb35-12" tabindex="-1"></a><span class="co">#&gt; 1   5        7            7          1    Inf</span></span></code></pre></div>
 </div>
 </div>
 

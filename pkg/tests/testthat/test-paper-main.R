@@ -3,7 +3,7 @@
 
 m <- cringe_models()
 
-test_that("Model 4: 5 + 2 non-redundant inequalities, 7 vertices (Figure 2, Table 1)", {
+test_that("Model 4: 5 + 2 non-redundant inequalities, 7 vertices (Figure 2, Figure 3)", {
   i <- fairy_info(m$M4, method = "exact")
   expect_equal(i$inequalities, 7)
   expect_equal(i$equalities, 0)
@@ -12,7 +12,7 @@ test_that("Model 4: 5 + 2 non-redundant inequalities, 7 vertices (Figure 2, Tabl
   expect_equal(fairy_volume(m$M4, method = "exact")$max_bf, 720)
 })
 
-test_that("Table 1: the seven vertices of Model 4", {
+test_that("Figure 3: the seven vertices of Model 4", {
   table1 <- rbind(
     c("all",  "all",  "all",  "all",  "all",  "all"),   # V4
     c("all",  "all",  "none", "all",  "all",  "all"),   # V5
@@ -38,7 +38,7 @@ test_that("Model 5 (no effect): two inequalities, five equalities, two extreme c
   expect_equal(fairy_max_bf(m$M5, method = "exact"), Inf)
 })
 
-test_that("Table 2: the twelve vertices of Model 6", {
+test_that("Figure 4: the twelve vertices of Model 6", {
   third <- "1/3"; two_thirds <- "2/3"; half <- "1/2"
   table2 <- rbind(
     c("none", "none", "none", "none", "none", "none"),       # V1
@@ -74,7 +74,7 @@ test_that("Model 10 (mixture of 4 and 9): 12 vertices, 64 constraints of which 1
   expect_true(same_rows(v, unique(rbind(fairy_vertices(m$M4), fairy_vertices(m$M9)))))
 })
 
-test_that("Vertex V1 of Table 1 sits on 26 of the 52 order constraints and on all 6 relevant range constraints", {
+test_that("Vertex V1 of Figure 3 sits on 26 of the 52 order constraints and on all 6 relevant range constraints", {
   hn <- rcdd::q2d(m$M10)
   v1 <- c(1, 0, 0, 1, 1, 1)                    # p1 = p4 = p5 = p6 = 1, p2 = p3 = 0
   slack <- hn[, 2] + as.vector(hn[, -(1:2), drop = FALSE] %*% v1)
@@ -85,7 +85,7 @@ test_that("Vertex V1 of Table 1 sits on 26 of the 52 order constraints and on al
   expect_equal(sum(abs(slack) < 1e-9), 26 + 6)
 })
 
-test_that("Table 3: volumes and upper bounds on the Bayes factor", {
+test_that("Table 1: volumes and upper bounds on the Bayes factor", {
   expect_equal(fairy_volume(m$M1, method = "exact")$volume, 1/6)
   expect_equal(fairy_max_bf(m$M1, method = "exact"), 6)
   expect_equal(fairy_max_bf(m$M2, method = "exact"), 36)
@@ -100,7 +100,7 @@ test_that("Table 3: volumes and upper bounds on the Bayes factor", {
   expect_equal(fairy_volume(m$M8, method = "exact")$volume, 1e-6, tolerance = 1)   # printed as 10^-6
 })
 
-test_that("Table 3: relationships between the models", {
+test_that("Table 1: relationships between the models", {
   cmp <- fairy_compare(m, method = "exact")
   rel <- cmp$relation
   # nested pairs shown in the paper (row model nested in column model)
@@ -145,7 +145,7 @@ test_that("Figure 5: two rectangles, their overlap, and a line segment", {
   expect_equal(fairy_max_bf(IV, method = "exact"), Inf)
 })
 
-test_that("Table 4: Model 4 across three labs", {
+test_that("Table 2: Model 4 across three labs", {
   m4 <- m$M4
   ident <- fairy_info(fairy_replicate(m4, 3, "identical"), method = "exact")
   expect_equal(c(ident$dim, ident$vertices, ident$inequalities, ident$equalities), c(6, 7, 7, 12))
@@ -167,7 +167,7 @@ test_that("Table 4: Model 4 across three labs", {
   expect_equal(est, exact_bf, tolerance = 0.6)
 })
 
-test_that("Table 4: Model 9 across three labs behaves like Model 4", {
+test_that("Table 2: Model 9 across three labs behaves like Model 4", {
   m9 <- m$M9
   joint <- fairy_info(fairy_replicate(m9, 3, "joint"), method = "exact")
   expect_equal(c(joint$vertices, joint$inequalities), c(343, 21))
@@ -175,7 +175,7 @@ test_that("Table 4: Model 9 across three labs behaves like Model 4", {
   expect_equal(c(subs$vertices, subs$inequalities), c(43, 51))
 })
 
-test_that("Table 4: Model 10 across three labs", {
+test_that("Table 2: Model 10 across three labs", {
   m10 <- m$M10
   ident <- fairy_info(fairy_replicate(m10, 3, "identical"), method = "exact")
   expect_equal(c(ident$dim, ident$vertices, ident$inequalities, ident$equalities), c(6, 12, 64, 12))
