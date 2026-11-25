@@ -24593,7 +24593,12 @@ server <- shinyServer(function(input, output, session) {
     })
     body <- if (length(groups) == 1) one_group(1) else
       do.call(tabsetPanel, c(list(id = "mn_data_tabs", type = "tabs"),
-        lapply(seq_along(groups), function(gi) tabPanel(groups[[gi]]$title, one_group(gi)))))
+        lapply(seq_along(groups), function(gi) {
+          g <- groups[[gi]]
+          # a replication model gets a small banner on its tab: these tabs are versions of a model, not different kinds of data
+          lab <- if (startsWith(g$key, "m:")) tagList(tags$span(class = "mn-rep", "replication"), g$title) else g$title
+          tabPanel(lab, one_group(gi), value = g$title)
+        })))
     has_unpacked <- length(isolate(items_reactive$names)) > 0
     # the order of the probabilities only matters for unpacked item models: the button is there only while their tab is open
     order_button <- NULL
@@ -24623,13 +24628,16 @@ server <- shinyServer(function(input, output, session) {
         ".mn-data-modal .mn-list { display: inline-block; margin-left: 10px; font-size: 11px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1.5px solid var(--lc); color: var(--lc); vertical-align: middle; }",
         ".mn-data-modal .mn-lead { font-size: 13px; color: var(--fairy-text-muted, #667085); margin: 0 0 10px 0; }",
         ".mn-data-modal hr { margin: 14px 0 12px 0; }",
+        ".mn-data-modal .nav-tabs { padding-top: 9px; row-gap: 12px; }",
+        ".mn-data-modal .nav-tabs > li > a { position: relative; }",
+        ".mn-data-modal .mn-rep { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; padding: 3px 7px; border-radius: 999px; background: #f2b134; color: #2b1d00; pointer-events: none; }",
         ".mn-data-modal input.mn-bad { border-color: #c9353b !important; background: rgba(201,53,59,.08) !important; }",
         ".mn-data-modal .mn-warn { color: #b42318; font-size: 13px; margin-top: 8px; }",
         ".mn-data-modal label.control-label { font-size: 13px; font-weight: 600; margin-bottom: 4px; }",
         sep = " "))),
       tags$div(class = "mn-data-modal",
       tags$p(class = "mn-lead", tags$b("n"), " = number of observations, ", tags$b("frequency"), " = how often the outcome happened (out of n)."),
-      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each unpacked model has its own tab: its probabilities can rest on different observations. To use the same empirical data as another model (with the same number of probabilities), select it under \"Empirical data for the highlighted tab\"."),
+      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each replication model has its own tab: its probabilities can rest on different observations. To use the same empirical data as another model (with the same number of probabilities), select it under \"Empirical data for the highlighted tab\"."),
       tags$div(style = "max-height:max(46vh, calc(100vh - 380px)); overflow-y:auto;", body),
       tags$div(id = "mn_data_warn", class = "mn-warn"),
       tags$script(HTML(paste0("
