@@ -24558,8 +24558,8 @@ server <- shinyServer(function(input, output, session) {
       # which numbers does this group use: its own, or those of the models with the same number of probabilities / of another unpacked model
       src_choices <- c("These data are specific to the highlighted tab" = "own", stats::setNames(
         vapply(srcs, function(x) x$key, character(1)),
-        vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("Use the same data as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
-                                  else paste0("Use the same data as ", x$title), character(1))))
+        vapply(srcs, function(x) if (startsWith(x$key, "k:")) paste0("Use the same empirical data as the models with ", x$k, " probabilities (", paste(x$models, collapse = ", "), ")")
+                                  else paste0("Use the same empirical data as ", x$title), character(1))))
       cur_sh <- isolate(mn_share())[[g$key]]
       sel_share <- if (is.character(cur_sh)) cur_sh else if (isTRUE(cur_sh)) paste0("k:", g$k) else "own"
       if (!(sel_share %in% src_choices)) sel_share <- "own"
@@ -24575,7 +24575,7 @@ server <- shinyServer(function(input, output, session) {
           tags$span(class = "mn-for", paste0("Also used by: ", paste(users, collapse = ", ")))),
         # two ways (own numbers / the numbers of the one other model): both are shown, a drop-down only from three on
         if (can_share) tags$div(class = "mn-lead", style = "margin-bottom:4px;",
-          "By default, each tab has its own data, entered below. You can instead use the data of another tab, so that the same data go into several models."),
+          "By default, each tab has its own empirical data, entered below. You can instead use the empirical data of another tab, so that the same data go into several models."),
         if (can_share) (if (length(src_choices) <= 2) radioButtons(paste0("mn_share_", gi), "Data for the highlighted tab", width = "100%", selected = sel_share, choices = src_choices)
                         else selectInput(paste0("mn_share_", gi), "Data for the highlighted tab", width = "100%", selected = sel_share, choices = src_choices)),
         if (can_share) conditionalPanel(sprintf("input.mn_share_%d == 'own'", gi), tbl) else tbl)
@@ -24608,7 +24608,7 @@ server <- shinyServer(function(input, output, session) {
       }
     }
     showModal(modalDialog(
-      title = "Your data for the multinomineq analysis", size = "m", easyClose = TRUE, class = "fairy-form-modal",
+      title = "Your empirical data for the multinomineq analysis", size = "m", easyClose = TRUE, class = "fairy-form-modal",
       tags$style(HTML(paste(
         ".mn-foot .btn { margin: 0 !important; }",
         ".mn-data-modal .form-group { margin-bottom: 0; }",
@@ -24629,7 +24629,7 @@ server <- shinyServer(function(input, output, session) {
         sep = " "))),
       tags$div(class = "mn-data-modal",
       tags$p(class = "mn-lead", tags$b("n"), " = number of observations, ", tags$b("frequency"), " = how often the outcome happened (out of n)."),
-      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each unpacked model has its own tab: its probabilities can rest on different observations. To use the same data as another model (with the same number of probabilities), select it under \"Data for the highlighted tab\"."),
+      if (has_unpacked) tags$p(class = "fairy-eq-tol-help", "Each unpacked model has its own tab: its probabilities can rest on different observations. To use the same empirical data as another model (with the same number of probabilities), select it under \"Data for the highlighted tab\"."),
       tags$div(style = "max-height:max(46vh, calc(100vh - 380px)); overflow-y:auto;", body),
       tags$div(id = "mn_data_warn", class = "mn-warn"),
       tags$script(HTML(paste0("
