@@ -1456,6 +1456,35 @@ ui <- shinyUI(fluidPage(
         body.fairy-mode-full #fill-switch { right: 204px; }
         body.fairy-mode-full #fill-exit { right: 158px; }
         body.fairy-hide-dm #tips-toggle { right: 66px; }
+        /* Take a tour stands left of the last button, with the larger touch buttons too (it used to lie on top of them) */
+        #tour-btn { top: 9px; height: 40px; right: 162px; }
+        body.fairy-hide-dm #tour-btn { right: 116px; }
+        body.fairy-fill-window #tour-btn { right: 346px; }
+      }
+      /* the boxes that stand next to each other have the same size, also with the larger touch buttons */
+      label[for^='textin_relations_name'] { white-space: nowrap; }   /* two lines pushed the name box below the two specification boxes (iPad) */
+      @media (pointer: coarse) {
+        .fairy-del-model-btn, [id^='copy_model_btn_'], [id^='vrep_toggle_btn_'] { width: 40px !important; height: 40px !important; display: inline-flex !important; align-items: center; justify-content: center; padding: 0 !important; }
+        .fairy-repl-group { min-height: 40px; box-sizing: border-box; }
+        .fairy-repl-group .bttn { min-height: 36px; }
+        #go_inline, #download, #fairy_share_menu { height: 48px !important; box-sizing: border-box; }
+        #download, #fairy_share_menu { width: 48px !important; }
+      }
+      /* narrow touch screens: only the icon of the tour button; in Fill window / full screen it moves below the row of buttons or has no room */
+      @media (pointer: coarse) and (max-width: 760px) {
+        #tour-btn .tour-btn-label { display: none; } #tour-btn { width: 40px; height: 40px; padding: 0; justify-content: center; top: 9px; }
+      }
+      @media (pointer: coarse) and (max-width: 480px) { body.fairy-fill-window #tour-btn { display: none; } }
+      /* phones: the Models header wraps; the three model columns keep a readable width and are swiped sideways */
+      @media (max-width: 600px) {
+        .fairy-models-head { flex-wrap: wrap; }
+        .fairy-models-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .fairy-models-scroll > table { min-width: 560px; }
+        /* the heading of the full specification (with its checkbox) needs two lines here: give all three headings that height, so the boxes of a model stay level */
+        .fairy-models-scroll .fairy-model-row label.control-label:not(:has(> .sr-only)) { display: flex; flex-wrap: wrap; align-content: flex-end; column-gap: 6px; min-height: 44px; }
+        .fairy-models-scroll .fairy-model-row[data-row-idx='1'] > .fairy-expand-btn { top: 50px !important; }   /* stays inside its box */
+        .def-col--models-card .fairy-models-scroll colgroup col:nth-child(1) { width: 28% !important; }
+        .def-col--models-card .fairy-models-scroll colgroup col:nth-child(2), .def-col--models-card .fairy-models-scroll colgroup col:nth-child(3) { width: 36% !important; }
       }
       #rm_prob, #rm_ie { background-color: #9aa0ab !important; color: #222 !important; border-color: #8a919e !important; }
       body.dark-mode #rm_prob, body.dark-mode #rm_ie { background-color: #454b56 !important; color: #f0f0f0 !important; border-color: #333844 !important; }
@@ -1828,9 +1857,11 @@ ui <- shinyUI(fluidPage(
       #fairy-tour-card.fairy-tour-pick { width: min(400px, calc(100vw - 24px)); }
       .fairy-tour-group { margin: 12px 0 5px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fairy-text-muted, #667085); }
       #fairy-tour-card button.fairy-tour-opt { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 10px; text-align: left; margin: 0 0 6px; padding: 7px 12px; }
-      #fairy-tour-card button.fairy-tour-opt .fairy-tour-opt-t { display: flex; flex-direction: column; gap: 1px; }
+      /* long descriptions wrap inside their button (buttons do not wrap text by default) */
+      #fairy-tour-card button.fairy-tour-opt { white-space: normal; height: auto; }
+      #fairy-tour-card button.fairy-tour-opt .fairy-tour-opt-t { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
       #fairy-tour-card button.fairy-tour-opt small { font-size: 12px; opacity: .75; }
-      #fairy-tour-card button.fairy-tour-opt .fairy-tour-opt-n { font-size: 12px; opacity: .7; white-space: nowrap; }
+      #fairy-tour-card button.fairy-tour-opt .fairy-tour-opt-n { font-size: 12px; opacity: .7; white-space: nowrap; flex: 0 0 auto; }
       .fairy-tour-dots { align-items: center; flex-wrap: wrap; row-gap: 6px; }
       .fairy-tour-speed { margin-left: auto; display: flex; border: 1px solid var(--fairy-border, #cfd4e0); border-radius: 8px; overflow: hidden; }
       #fairy-tour-card button.fairy-tour-spd { border: 0; border-radius: 0; padding: 2px 8px; font-size: 11px; background: transparent; color: var(--fairy-text-muted, #667085); }
@@ -9208,6 +9239,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           div(
             class = "def-col--models-card",
             div(
+              class = "fairy-models-head",
               style = "display:flex; align-items:center; gap:8px; margin-bottom:8px;",
               # Same heading-structure fix as "Probabilities" above —
               # see its own comment.
@@ -9257,60 +9289,63 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             # keep guessing at which one, this uses table-cell vertical
             # alignment, which every browser has implemented identically
             # for decades.
-            tags$table(
-              style = "width:100%; border-collapse:collapse; table-layout:fixed;",
-              # Percentage widths (not fixed px) so the columns shrink to
-              # fit whatever width the card actually has — e.g. with the
-              # sidebar visible on a narrower window — instead of forcing
-              # a hard total width that pushes the third column outside
-              # the card. table-layout:fixed itself (needed for reliable
-              # cross-browser vertical alignment) works the same either
-              # way; only the unit here changes.
-              tags$colgroup(
-                tags$col(style = "width:16%;"),
-                tags$col(style = "width:42%;"),
-                tags$col(style = "width:42%;")
-              ),
-              tags$tr(
-                tags$td(style = "vertical-align:top; padding:0 6px;"),
-                tags$td(style = "vertical-align:top; padding:0 6px;"),
-                tags$td(
-                  style = "vertical-align:top; padding:0 6px;",
-                  # rarely needed: folded behind a link, open as soon as the box has text (e.g. after loading an input)
-                  tags$a(id = "fairy_shared_toggle", href = "#", style = "font-size:12.5px; display:inline-block; margin:4px 0;",
-                         "+ Add a constraint that holds for all models"),
-                  tags$div(
-                    id = "fairy_shared_wrap",
-                    style = "position: relative; display:none;",
-                    tags$a(id = "fairy_shared_hide", href = "#", title = "Fold this box away again (possible while it is empty)",
-                           style = "position:absolute; top:1px; right:34px; z-index:5; font-size:12px;", "\u2212 hide"),
-                    tags$button(
-                      class = "fairy-expand-btn", type = "button",
-                      title = "Expand",
-                      `data-target` = "add_for_all_models",
-                      style = "position:absolute; top:26px; right:4px; z-index:5; border:none; background:transparent; cursor:pointer; font-size:14px; color:#888;",
-                      HTML("&#10530;")
-                    ),
-                    textAreaInput(
-                      inputId = "add_for_all_models",
-                      label = tagList(
-                        tags$span("Shared Model Specification",
-                          tags$span(class = "fairy-info-icon fairy-tooltip", `data-tooltip` = "Constraints typed here hold for every model below, e.g. p1 < .5; p2 < .5 is added to each of them. Use it for what all your models have in common.",
-                            style = "margin-left:6px; cursor:help; color:var(--fairy-text-muted, #667085);", icon("circle-info"))),
-                        tags$small(style = "display:block; font-weight:400; color:var(--fairy-text-muted, #667085); margin:1px 0 3px;", "Added to every model below.")),
-                      value = "",
-                      width = "100%",
-                      height = "80px",
-                      placeholder = "p1 < .5; p2 < .5; ...",
-                      resize = "none",
+            # on phones the table keeps a readable width and can be swiped sideways
+            tags$div(class = "fairy-models-scroll",
+              tags$table(
+                style = "width:100%; border-collapse:collapse; table-layout:fixed;",
+                # Percentage widths (not fixed px) so the columns shrink to
+                # fit whatever width the card actually has — e.g. with the
+                # sidebar visible on a narrower window — instead of forcing
+                # a hard total width that pushes the third column outside
+                # the card. table-layout:fixed itself (needed for reliable
+                # cross-browser vertical alignment) works the same either
+                # way; only the unit here changes.
+                tags$colgroup(
+                  tags$col(style = "width:16%;"),
+                  tags$col(style = "width:42%;"),
+                  tags$col(style = "width:42%;")
+                ),
+                tags$tr(
+                  tags$td(style = "vertical-align:top; padding:0 6px;"),
+                  tags$td(style = "vertical-align:top; padding:0 6px;"),
+                  tags$td(
+                    style = "vertical-align:top; padding:0 6px;",
+                    # rarely needed: folded behind a link, open as soon as the box has text (e.g. after loading an input)
+                    tags$a(id = "fairy_shared_toggle", href = "#", style = "font-size:12.5px; display:inline-block; margin:4px 0;",
+                           "+ Add a constraint that holds for all models"),
+                    tags$div(
+                      id = "fairy_shared_wrap",
+                      style = "position: relative; display:none;",
+                      tags$a(id = "fairy_shared_hide", href = "#", title = "Fold this box away again (possible while it is empty)",
+                             style = "position:absolute; top:1px; right:34px; z-index:5; font-size:12px;", "\u2212 hide"),
+                      tags$button(
+                        class = "fairy-expand-btn", type = "button",
+                        title = "Expand",
+                        `data-target` = "add_for_all_models",
+                        style = "position:absolute; top:26px; right:4px; z-index:5; border:none; background:transparent; cursor:pointer; font-size:14px; color:#888;",
+                        HTML("&#10530;")
+                      ),
+                      textAreaInput(
+                        inputId = "add_for_all_models",
+                        label = tagList(
+                          tags$span("Shared Model Specification",
+                            tags$span(class = "fairy-info-icon fairy-tooltip", `data-tooltip` = "Constraints typed here hold for every model below, e.g. p1 < .5; p2 < .5 is added to each of them. Use it for what all your models have in common.",
+                              style = "margin-left:6px; cursor:help; color:var(--fairy-text-muted, #667085);", icon("circle-info"))),
+                          tags$small(style = "display:block; font-weight:400; color:var(--fairy-text-muted, #667085); margin:1px 0 3px;", "Added to every model below.")),
+                        value = "",
+                        width = "100%",
+                        height = "80px",
+                        placeholder = "p1 < .5; p2 < .5; ...",
+                        resize = "none",
+                      )
                     )
                   )
+                ),
+                tags$tr(
+                  tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_name_rel", class = "def-col")),
+                  tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_rel", class = "def-col")),
+                  tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_rel_complete", class = "def-col"))
                 )
-              ),
-              tags$tr(
-                tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_name_rel", class = "def-col")),
-                tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_rel", class = "def-col")),
-                tags$td(style = "vertical-align:top; padding:6px;", uiOutput("textbox_ui_rel_complete", class = "def-col"))
               )
             ),
           # a big Go below the models (the end of the way: things are entered from top to bottom); when this place is not on the screen it stays at the bottom edge of the window
