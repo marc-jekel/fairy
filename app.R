@@ -6819,6 +6819,9 @@ ui <- shinyUI(fluidPage(
           var a = e.target.closest && e.target.closest('a[data-toggle=tab]'); if (!a || a.__fairyGo) return;
           if (a.parentNode && a.parentNode.classList.contains('active')) return;
           if (/^\\s*Input\\s*$/.test(a.textContent)) return;
+          // a tab that was drawn before and has got nothing new since: no card at all, it is only shown again
+          quietSwitch = !!drawn[a.getAttribute('href')];
+          if (quietSwitch) { hide(); busySince = 0; holdUntil = 0; return; }
           if (document.querySelectorAll('textarea[id^=textin_relations_name]').length < 8 || !window.fairyShowBusyCard) return;
           e.preventDefault(); e.stopImmediatePropagation();
           window.fairyShowBusyCard('Drawing the results ...');
@@ -6844,6 +6847,12 @@ ui <- shinyUI(fluidPage(
         // a large, centred card in the middle of the page while the page is busy for more than a moment (the small note at the bottom left
         // was easily overlooked next to an empty result pane): says what is going on and counts the seconds
         var big = null;
+        var drawn = {}, quietSwitch = false;   // result tabs that are completely drawn; a new Go or new content in a tab takes it out again
+        jQuery(document).on('shiny:recalculating shiny:value', function(e) {
+          var pane = e.target && e.target.closest && e.target.closest('.tab-pane'); if (!pane || !pane.id) return;
+          delete drawn['#' + pane.id];
+          if (pane.classList.contains('active')) quietSwitch = false;
+        });
         var forcedTitle = null, cardSince = 0;   // cardSince: the seconds on the card count from the moment it appears, not from when the page became busy
         function hideBig() { if (big && big.parentNode) big.parentNode.removeChild(big); big = null; forcedTitle = null; cardSince = 0; }
         function hide() { if (note && note.parentNode) note.parentNode.removeChild(note); note = null; hideBig(); }
@@ -6879,8 +6888,8 @@ ui <- shinyUI(fluidPage(
           var sc = big.querySelector('.fairy-busy-sec'); if (sc) sc.textContent = Math.round((Date.now() - (cardSince || Date.now())) / 1000) + ' s';
         }
         // a Go has its own run window: no card for anything that follows from it
-        document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#go_v_h, #go_inline, #go')) afterRun = true; }, true);
-        document.addEventListener('keydown', function(e) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') afterRun = true; }, true);
+        document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#go_v_h, #go_inline, #go')) { afterRun = true; drawn = {}; } }, true);
+        document.addEventListener('keydown', function(e) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { afterRun = true; drawn = {}; } }, true);
         window.fairyShowBusyCard = function(title) {
           holdUntil = Date.now() + 3000; if (!busySince) busySince = Date.now() - 1600;
           afterRun = false; forcedTitle = title || null; ensureBig();   // a click on a tab is a new start (an earlier Go no longer suppresses the card)
@@ -6895,10 +6904,13 @@ ui <- shinyUI(fluidPage(
             if (ovOn) hideBig();   // the run window of a Go says it already
             if (prevOv && !ovOn) afterRun = true;   // the run window has just closed: what the page still does is the end of that Go, no card for it
             prevOv = ovOn;
-            if ((held || (Date.now() - busySince > 1500 && !afterRun)) && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) ensureBig();
+            if ((held || (Date.now() - busySince > 1500 && !afterRun && !quietSwitch)) && !ovOn && !document.getElementById('fairy-tour-card') && Date.now() - busySince < 600000) ensureBig();
           } else {
             quiet++;
-            if (quiet >= 2) { busySince = 0; hide(); afterRun = false; prevOv = false; }
+            if (quiet >= 2) {
+              busySince = 0; hide(); afterRun = false; prevOv = false; quietSwitch = false;
+              var shownTab = document.querySelector('ul.nav li.active > a[data-toggle=tab]'); if (shownTab) drawn[shownTab.getAttribute('href')] = true;
+            }
           }
         }, 150);
       })();
