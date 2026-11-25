@@ -24532,6 +24532,7 @@ server <- shinyServer(function(input, output, session) {
       showNotification("No H-representation yet: click Go first.", type = "warning"); return()
     }
     cur <- isolate(mn_user_data())
+    short_models <- function(m) if (length(m) <= 3) paste(m, collapse = ", ") else paste0(paste(m[1:2], collapse = ", "), " +", length(m) - 2)
     one_group <- function(gi) {
       g <- groups[[gi]]
       ex <- round(25 * seq(0.8, 0.2, length.out = g$k))
@@ -24570,7 +24571,8 @@ server <- shinyServer(function(input, output, session) {
         if (!is.null(tgt) && identical(tgt, g$key) && !identical(x$key, g$key)) x$title else NULL
       }))
       tags$div(
-        if (length(g$models)) tags$div(style = "margin:2px 0 4px 0;", tags$span(class = "mn-for", paste0("For: ", paste(g$models, collapse = ", ")))),
+        # the tab already names the models; the full list is repeated only when there are no tabs or the tab shortens it
+        if (length(g$models) && (length(groups) == 1 || length(g$models) > 3)) tags$div(style = "margin:2px 0 4px 0;", tags$span(class = "mn-for", paste0("For: ", paste(g$models, collapse = ", ")))),
         tags$div(class = "mn-usedby", `data-key` = g$key, style = paste0("margin:2px 0 6px 0;", if (length(users)) "" else " display:none;"),
           tags$span(class = "mn-for", paste0("Also used by: ", paste(users, collapse = ", ")))),
         # two ways (own numbers / the numbers of the one other model): both are shown, a drop-down only from three on
@@ -24595,8 +24597,9 @@ server <- shinyServer(function(input, output, session) {
       do.call(tabsetPanel, c(list(id = "mn_data_tabs", type = "tabs"),
         lapply(seq_along(groups), function(gi) {
           g <- groups[[gi]]
-          # a replication model gets a small banner on its tab: these tabs are versions of a model, not different kinds of data
-          lab <- if (startsWith(g$key, "m:")) tagList(tags$span(class = "mn-rep", "replication"), g$title) else g$title
+          # two lines per tab: above, small, what kind of data (replication / number of probabilities); below, the model(s) they belong to
+          lab <- if (startsWith(g$key, "m:")) tagList(tags$span(class = "mn-rep", "replication"), g$title)
+                 else tagList(tags$span(class = "mn-rep", g$title), short_models(g$models))
           tabPanel(lab, one_group(gi), value = g$title)
         })))
     has_unpacked <- length(isolate(items_reactive$names)) > 0
