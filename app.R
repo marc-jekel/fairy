@@ -5284,6 +5284,8 @@ ui <- shinyUI(fluidPage(
             if (!el) return;
             tip.classList.remove('active');
           });
+          // the span can disappear under the pointer (a click that switches the view): then no mouseout comes, so also hide on any click, scroll or key
+          ['click', 'scroll', 'keydown'].forEach(function(n) { document.addEventListener(n, function() { tip.classList.remove('active'); }, true); });
         }
         if (document.body) {
           initClauseTooltip();
@@ -8525,7 +8527,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
            document.body.style.overflow = 'hidden';
            dtJobs.forEach(function(job) {
              if (job && job.tb && job.tb.closest('body').length) {
-               try { job.tb.DataTable({ data: job.data, columns: job.cols, pageLength: job.len, lengthMenu: [10, 25, 50, 100], autoWidth: false }); } catch (e) {}
+               // order: [] keeps the rows as in the card (the default would sort the first column as text: V1, V10, V11, ...)
+               try { job.tb.DataTable({ data: job.data, columns: job.cols, order: [], pageLength: job.len, lengthMenu: [10, 25, 50, 100], autoWidth: false }); } catch (e) {}
              }
            });
            fitContentToWidth();
@@ -9671,6 +9674,11 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
           var box = document.getElementById("fairy-ov-groups");
           if (!box) return;
           box.innerHTML = "";
+          // these options belong to the H-representation: an expanded card of another tab (V-representation, plots) has no menu
+          var tools = document.getElementById("fairy-ov-tools"), card = document.getElementById("fairy-card-overlay-content");
+          var isH = card ? !!card.querySelector(".fairy-h-table-scroll, .fairy-pt, .fairy-hr-bar") : false;   // no double ampersand: this script is HTML-escaped
+          if (tools) tools.style.display = isH ? "" : "none";
+          if (!isH) return;
           ["h_layout_toggle_group", "trivial_ineq_toggle_group", "h_color_toggle_group", "h_items_toggle_group"].forEach(function(id) {
             var g = document.getElementById(id);
             if (!g) return;
