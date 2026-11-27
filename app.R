@@ -6894,10 +6894,31 @@ ui <- shinyUI(fluidPage(
         // a Go has its own run window: no card for anything that follows from it
         document.addEventListener('click', function(e) { if (e.target.closest && e.target.closest('#go_v_h, #go_inline, #go')) { afterRun = true; drawn = {}; } }, true);
         document.addEventListener('keydown', function(e) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { afterRun = true; drawn = {}; } }, true);
-        window.fairyShowBusyCard = function(title) {
-          holdUntil = Date.now() + 3000; if (!busySince) busySince = Date.now() - 1600;
-          afterRun = false; forcedTitle = title || null; ensureBig();   // a click on a tab is a new start (an earlier Go no longer suppresses the card)
+        window.fairyShowBusyCard = function(title, hold) {
+          holdUntil = Date.now() + (hold || 3000); if (!busySince) busySince = Date.now() - 1600;
+          quietSwitch = false; afterRun = false; forcedTitle = title || null; ensureBig();   // a click on a tab is a new start (an earlier Go no longer suppresses the card)
         };
+        // V-representation, buttons that draw the tables again (compare, only unique, numbers / words): the card at once, then the click; until the
+        // tables are drawn, further clicks on these buttons do nothing (a second impatient click used to switch the comparison off again)
+        var vLock = 0;
+        document.addEventListener('click', function(e) {
+          var b = e.target.closest && e.target.closest('#v_shared_btn, #v_unique_btn, #v_mode_group button'); if (!b) return;
+          if (b.__fairyGo) return;
+          if (vLock) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+          if (b.hasAttribute('data-mode') && b.classList.contains('active')) return;
+          if (document.getElementById('fairy-tour-card')) return;
+          e.preventDefault(); e.stopImmediatePropagation();
+          vLock = Date.now();
+          var m = b.getAttribute('data-mode');
+          window.fairyShowBusyCard(b.id === 'v_shared_btn' ? 'Comparing the vertices of the models ...' : b.id === 'v_unique_btn' ? 'Looking for the vertices that only one model has ...' :
+            m === 'both' ? 'Drawing the tables side by side ...' : m === 'words' ? 'Writing the vertices in words ...' : 'Writing the vertices as numbers ...', 700);
+          requestAnimationFrame(function() { setTimeout(function() { b.__fairyGo = true; try { b.click(); } finally { b.__fairyGo = false; } }, 40); });
+        }, true);
+        setInterval(function() {
+          if (!vLock) return;
+          var age = Date.now() - vLock;
+          if (age > 90000 || (age > 900 && !document.getElementById('fairy-busy-center') && !jQuery('html').hasClass('shiny-busy'))) vLock = 0;
+        }, 150);
         setInterval(function() {
           if (big && cardSince) { var sc0 = big.querySelector('.fairy-busy-sec'); if (sc0) sc0.textContent = Math.round((Date.now() - cardSince) / 1000) + ' s'; }   // the seconds always run while the card is there
           var held = Date.now() < holdUntil;
@@ -9977,12 +9998,9 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
              document.body.appendChild(t);
              timer = setTimeout(function() { busy(false); }, 90000);
            }
-           $(document).on("click", "#v_shared_btn", function() { busy(true, "Comparing the vertices of the models ...", this); });
-           $(document).on("click", "#v_unique_btn", function() { busy(true, "Looking for the vertices that only one model has ...", this); });
            $(document).on("click", "#v_mode_group button", function() {
              var m = $(this).data("mode");
              if ($(this).hasClass("active")) return;
-             busy(true, m === "both" ? "Drawing the tables side by side ..." : m === "words" ? "Writing the vertices in words ..." : "Writing the vertices as numbers ...");
              $("#v_mode_group button").removeClass("active"); $(this).addClass("active");
              Shiny.setInputValue("v_rep_words", m === "words");
              Shiny.setInputValue("v_rep_both", m === "both");
@@ -21982,7 +22000,7 @@ server <- shinyServer(function(input, output, session) {
                     if (isTRUE(input$v_shared)) v_lab <- vapply(seq_along(v_lab), function(j) {
                       others <- unlist(lapply(comp, function(o) if (mine[j] %in% vkey_tab[[o]]$keys) vkey_tab[[o]]$name))
                       if (!length(others)) return(v_lab[j])
-                      lab <- if (length(others) == 1) paste("also in", short_model_name(others)) else paste("shared by", length(others) + 1L)
+                      lab <- paste("also in", paste(vapply(others, short_model_name, character(1)), collapse = ", "))   # the names of all other models that have this vertex
                       paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("also in:", paste(others, collapse = " | ")), attribute = TRUE), "'>", htmltools::htmlEscape(lab), "</span>")
                     }, character(1))
                   }
