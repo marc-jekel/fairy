@@ -1470,6 +1470,19 @@ ui <- shinyUI(fluidPage(
         #go_inline, #download, #fairy_share_menu { height: 48px !important; box-sizing: border-box; }
         #download, #fairy_share_menu { width: 48px !important; }
       }
+      /* The tabs and the buttons at the right share one line. When they would lie on top of each other (tablets, narrow
+         windows, more buttons in Fill window), the script below first shortens 'Take a tour' to its icon and, if that is
+         not enough, gives the buttons a line of their own above the tabs. */
+      body.fairy-head-compact #tour-btn .tour-btn-label { display: none; }
+      body.fairy-head-compact #tour-btn { width: 28px; padding: 0; justify-content: center; }
+      @media (pointer: coarse) { body.fairy-head-compact #tour-btn { width: 40px; } }
+      @media (min-width: 768px) {
+        body.fairy-head-two { padding-top: 110px; }
+        body.fairy-head-two .navbar-fixed-top { padding-top: 48px; }
+        body.fairy-head-two [style*='position:sticky; top:58px'] { top: 106px !important; max-height: calc(100vh - 148px) !important; }
+        body.fairy-head-two .fairy-go-inline.pinned > .fairy-go-inline-btn { top: 100px; }
+        body.fairy-head-two #shiny-notification-panel { top: 106px !important; }
+      }
       /* narrow touch screens: only the icon of the tour button; in Fill window / full screen it moves below the row of buttons or has no room */
       @media (pointer: coarse) and (max-width: 760px) {
         #tour-btn .tour-btn-label { display: none; } #tour-btn { width: 40px; height: 40px; padding: 0; justify-content: center; top: 9px; }
@@ -9038,6 +9051,39 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
   tags$button(id = "tour-btn", `aria-label` = "Take a guided tour of the app",
     HTML("<svg width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='8' cy='8' r='6.2'/><path d='M10.6 5.4 9.2 9.2 5.4 10.6 6.8 6.8z'/></svg>"),
     tags$span(class = "tour-btn-label", "Take a tour")),
+  tags$script(HTML("
+    (function() {
+      var IDS = ['tour-btn', 'tips-toggle', 'dm-toggle', 'fill-exit', 'fill-switch', 'fill-restart', 'fill-unload'], last = '';
+      function boxes(list) { return list.map(function(e) { return e && e.getBoundingClientRect(); }).filter(function(r) { return r && r.width > 0; }); }
+      function tabs() { return boxes(Array.prototype.slice.call(document.querySelectorAll('.navbar-fixed-top .nav > li > a'))); }
+      function buttons() { return boxes(IDS.map(function(i) { return document.getElementById(i); })); }
+      function clash() {
+        var t = tabs(), b = buttons();
+        if (!t.length || !b.length) return false;
+        var right = Math.max.apply(null, t.map(function(r) { return r.right; })), left = Math.min.apply(null, b.map(function(r) { return r.left; }));
+        return left < right + 8;
+      }
+      function sig() {
+        return [window.innerWidth, tabs().map(function(r) { return Math.round(r.width); }).join(','), buttons().length,
+                document.body.classList.contains('fairy-fill-window'), document.body.classList.contains('fairy-hide-dm')].join('|');
+      }
+      function fit() {
+        var body = document.body; if (!body) return;
+        // measured again only when something has changed (width, the tabs shown, the buttons shown); the widths of the
+        // buttons themselves are left out, because the fit changes them
+        var key = sig();
+        if (key === last) return;
+        last = key;
+        body.classList.remove('fairy-head-compact', 'fairy-head-two');
+        if (window.innerWidth >= 768 && clash()) {
+          body.classList.add('fairy-head-compact');
+          if (clash()) { body.classList.remove('fairy-head-compact'); body.classList.add('fairy-head-two'); }
+        }
+      }
+      setInterval(fit, 500);
+      window.addEventListener('resize', fit);
+    })();
+  ")),
   # only shown when the tutorial page has enlarged the app to its whole window ("Fill window"); the click is passed to the page
   tags$button(id = "fill-exit", `data-tip` = "Leave Fill window (Esc)", `aria-label` = "Leave Fill window", "\u2715"),
   tags$button(id = "fill-switch", `data-tip` = "Show the app in full screen instead", `aria-label` = "Switch between Fill window and full screen",
