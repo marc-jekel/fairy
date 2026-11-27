@@ -5769,6 +5769,8 @@ ui <- shinyUI(fluidPage(
           var on = z && Math.abs(z - 1) >= 0.02;
           Array.prototype.forEach.call(c.children, function(ch) {
             if (/fairy-handle|fairy-resize|fairy-card-expand/.test(ch.className)) return;
+            // the two tables side by side fit themselves to the card (fairyVFit): resetting or scaling them here made them jump between two sizes
+            if (ch.classList.contains('fairy-v-both')) return;
             ch.style.zoom = ''; ch.style.fontSize = '';
             if (!on) { ch.style.transform = ch.style.transformOrigin = ch.style.width = ch.style.marginBottom = ''; return; }
             // scale the whole content (title, badge, table) like a picture: laid out at its natural size, then enlarged
@@ -9952,7 +9954,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Numbers and words side by side", `data-mode` = "both", icon("table-columns"))
           ),
           tags$div(id = "v_compare_cap", class = "fairy-rail-cap", "Compare"),
-          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share ('vertex of') or contain without having them as vertices ('inside ..., not a vertex'); vertices no other model lists are tinted",
+          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share ('vertex of') or contain without having them as vertices ('inside'); vertices no other model lists are tinted",
             tags$button(id = "v_shared_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Mark shared vertices", icon("link"))),
           tags$span(id = "v_unique_wrap", class = "fairy-tooltip", `data-tooltip` = "Show only the vertices that no other model has",
             tags$button(id = "v_unique_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Show only unique vertices", icon("filter"))),
@@ -10024,6 +10026,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                el.style.zoom = 1;
                var chrome = card.getBoundingClientRect().width - par.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
                var room = Math.min(wrap.clientWidth, document.documentElement.clientWidth - wrap.getBoundingClientRect().left - 16);
+               // a tile the user has made narrower: fit into the tile, not into the whole page
+               if (card.classList.contains("fairy-sized")) room = Math.min(room, card.getBoundingClientRect().width);
                var avail = room - chrome - 8;
                var need = el.scrollWidth;
                var z = Math.max(0.35, Math.min(1, Math.max(avail, 1) / Math.max(need, 1)));
@@ -22023,7 +22027,7 @@ server <- shinyServer(function(input, output, session) {
                         ins <- unlist(Map(function(o, w) if (!is.null(w) && w[j] && !(mine[j] %in% vkey_tab[[o]]$keys)) vkey_tab[[o]]$name, comp, within))
                         if (!length(ins)) return(v_lab[j])
                         paste0(v_lab[j], " <span class='fairy-v-inside' title='", htmltools::htmlEscape(paste("satisfies all constraints of these models, but is not one of their vertices:", paste(ins, collapse = " | ")), attribute = TRUE), "'>",
-                               htmltools::htmlEscape(paste0("inside ", paste(vapply(ins, short_model_name, character(1)), collapse = ", "), ", not a vertex")), "</span>")
+                               htmltools::htmlEscape(paste0("inside ", paste(vapply(ins, short_model_name, character(1)), collapse = ", "))), "</span>")
                       }, character(1))
                     }
                   }
