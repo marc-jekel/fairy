@@ -1969,8 +1969,14 @@ ui <- shinyUI(fluidPage(
       .fairy-h-cards-wrap .model-card .fairy-resize:hover, .fairy-h-cards-wrap .model-card .fairy-resize.fairy-resizing { background-color: color-mix(in srgb, var(--fairy-primary, #3a6df0) 22%, transparent); }
       .model-card.fairy-has-handle::after { content: none; }
       #v_rep table.dataTable td:first-child { white-space: nowrap; }
-      #v_rep table.dataTable tbody tr.fairy-v-unique > td { background-color: color-mix(in srgb, #f59e0b 16%, transparent) !important; }
-      .fairy-v-both { display: flex; gap: 18px; align-items: flex-start; }
+      #v_rep table.dataTable tbody tr.fairy-v-unique > td, #fairy-card-overlay table.dataTable tbody tr.fairy-v-unique > td { background-color: color-mix(in srgb, #f59e0b 16%, transparent) !important; }
+      /* numbers and words: both tables are on every card, the mode (body[data-vmode]) shows one of them or both, without drawing anything again */
+      .fairy-v-both > .fairy-v-word, .fairy-v-both-cap { display: none; }
+      #v_rep { transition: opacity .15s; }
+      #v_rep.fairy-v-settling { opacity: 0; transition: none; }
+      body[data-vmode=words] .fairy-v-both > .fairy-v-num { display: none; }
+      body[data-vmode=words] .fairy-v-both > .fairy-v-word, body[data-vmode=both] .fairy-v-both > .fairy-v-word, body[data-vmode=both] .fairy-v-both-cap { display: block; }
+      body[data-vmode=both] .fairy-v-both { display: flex; gap: 18px; align-items: flex-start; }
       .fairy-v-both-cap { font-size: 12px; font-weight: 600; color: var(--fairy-text-muted, #667085); margin: 0 0 4px; }
       .fairy-v-meta { margin: -6px 0 8px; font-size: 12px; color: var(--fairy-text-muted, #667085); }
       /* parameter names with a sub- and a superscript (items-expanded columns): room above and below, so the two do not crowd the letter */
@@ -6902,20 +6908,17 @@ ui <- shinyUI(fluidPage(
           holdUntil = Date.now() + (hold || 3000); if (!busySince) busySince = Date.now() - 1600;
           quietSwitch = false; afterRun = false; forcedTitle = title || null; ensureBig();   // a click on a tab is a new start (an earlier Go no longer suppresses the card)
         };
-        // V-representation, buttons that draw the tables again (compare, only unique, numbers / words): the card at once, then the click; until the
+        // V-representation, buttons that draw the tables again (compare, only unique): the card at once, then the click; until the
         // tables are drawn, further clicks on these buttons do nothing (a second impatient click used to switch the comparison off again)
         var vLock = 0;
         document.addEventListener('click', function(e) {
-          var b = e.target.closest && e.target.closest('#v_shared_btn, #v_unique_btn, #v_mode_group button'); if (!b) return;
+          var b = e.target.closest && e.target.closest('#v_shared_btn, #v_unique_btn'); if (!b) return;
           if (b.__fairyGo) return;
           if (vLock) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-          if (b.hasAttribute('data-mode') && b.classList.contains('active')) return;
           if (document.getElementById('fairy-tour-card')) return;
           e.preventDefault(); e.stopImmediatePropagation();
           vLock = Date.now();
-          var m = b.getAttribute('data-mode');
-          window.fairyShowBusyCard(b.id === 'v_shared_btn' ? 'Comparing the vertices of the models ...' : b.id === 'v_unique_btn' ? 'Looking for the vertices that only one model has ...' :
-            m === 'both' ? 'Drawing the tables side by side ...' : m === 'words' ? 'Writing the vertices in words ...' : 'Writing the vertices as numbers ...', 700);
+          window.fairyShowBusyCard(b.id === 'v_shared_btn' ? 'Comparing the vertices of the models ...' : 'Looking for the vertices that only one model has ...', 700);
           requestAnimationFrame(function() { setTimeout(function() { b.__fairyGo = true; try { b.click(); } finally { b.__fairyGo = false; } }, 40); });
         }, true);
         setInterval(function() {
@@ -8542,7 +8545,8 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                if (!real.length) real = $(this).find('table.dataTable').first();
                var api = real.DataTable();
                dtJobs.push({
-                 data: api.data().toArray(),
+                 tint: api.rows({ order: 'index' }).indexes().toArray().map(function(r) { var n = api.row(r).node(); return !!n && $(n).hasClass('fairy-v-unique'); }),
+                 data: api.rows({ order: 'index' }).data().toArray(),
                  cols: api.columns().header().toArray().map(function(h) { return { title: h.innerHTML }; }),
                  len: api.page.len()
                });
@@ -8600,7 +8604,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
            dtJobs.forEach(function(job) {
              if (job && job.tb && job.tb.closest('body').length) {
                // order: [] keeps the rows as in the card (the default would sort the first column as text: V1, V10, V11, ...)
-               try { job.tb.DataTable({ data: job.data, columns: job.cols, order: [], pageLength: job.len, lengthMenu: [10, 25, 50, 100], autoWidth: false }); } catch (e) {}
+               try { job.tb.DataTable({ data: job.data, columns: job.cols, order: [], pageLength: job.len, lengthMenu: [10, 25, 50, 100], autoWidth: false, rowCallback: function(row, d, onPage, shown, idx) { if (job.tint[idx]) $(row).addClass('fairy-v-unique'); } }); } catch (e) {}
              }
            });
            fitContentToWidth();
@@ -10008,8 +10012,47 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
              $("#v_mode_group button").removeClass("active"); $(this).addClass("active");
              Shiny.setInputValue("v_rep_words", m === "words");
              Shiny.setInputValue("v_rep_both", m === "both");
+             // to and from "side by side" the tiles change their size in a few steps: keep them out of sight until they have settled
+             var wasBoth = document.body.getAttribute("data-vmode") === "both";
+             if (m === "both" || wasBoth) { $("#v_rep").addClass("fairy-v-settling"); clearTimeout(window.fairyVSettle); window.fairyVSettle = setTimeout(function() { $("#v_rep").removeClass("fairy-v-settling"); }, 1000); }
+             document.body.setAttribute("data-vmode", m);
+             // a table shown for the first time is only now drawn by the server; the others just need their column widths again
+             $("#v_rep .fairy-v-both .shiny-bound-output").trigger("shown.bs.collapse");
+             if (window.fairyVFit) window.fairyVFit();
+             setTimeout(function() { try { $("#v_rep table.dataTable:visible").each(function() { $(this).DataTable().columns.adjust(); }); } catch (e) {} if (window.fairyVFit) window.fairyVFit(); }, 60);
            });
            $(document).on("shiny:idle", function() { busy(false); });
+         })();
+         // The column names of the V tables are LaTeX, and every model repeats them in two tables. Letting MathJax set each header
+         // took seconds, with half-finished headers on the way. So each name is set once, out of sight, and the result is copied.
+         (function() {
+           var done = {}, waiting = {};
+           function fill(el, key, api) {
+             el.innerHTML = done[key];
+             if (api) { clearTimeout(api.__fairyAdj); api.__fairyAdj = setTimeout(function() { try { api.columns.adjust(); } catch (e) {} if (window.fairyVFit) window.fairyVFit(); }, 0); }
+           }
+           window.fairyTexHeads = function(api) {
+             if (!window.MathJax) return;
+             if (!MathJax.Hub) return;
+             $(api.table().container()).find("th").each(function() {
+               var el = this.querySelector(".dataTables_sizing") || this;
+               if (el.children.length) return;
+               var key = el.textContent.trim();
+               if (key.indexOf(String.fromCharCode(92) + "(") !== 0) return;
+               if (done[key]) { fill(el, key, api); return; }
+               if (waiting[key]) { waiting[key].push([el, api]); return; }
+               waiting[key] = [[el, api]];
+               var m = document.createElement("div"); m.style.cssText = "position:absolute; left:-9999px; top:0; font-weight:bold;"; m.textContent = key;
+               document.body.appendChild(m);
+               MathJax.Hub.Queue(["Typeset", MathJax.Hub, m], function() {
+                 var c = m.cloneNode(true);
+                 $(c).find("script, .MathJax_Preview").remove(); $(c).find("[id]").removeAttr("id");
+                 done[key] = c.innerHTML; m.remove();
+                 (waiting[key] || []).forEach(function(w) { if (document.body.contains(w[0])) fill(w[0], key, w[1]); });
+                 delete waiting[key];
+               });
+             });
+           };
          })();
          // numbers and words side by side: when both tables are wider than the card (many probabilities), they shrink to fit
          (function() {
@@ -10023,6 +10066,11 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                var par = el.parentElement, cs = getComputedStyle(par);
                var card = el.closest(".model-card"), wrap = document.getElementById("v_rep");
                if (!card || !wrap) return;
+               if (document.body.getAttribute("data-vmode") !== "both") { el.style.zoom = ""; el.__fit = null; return; }
+               // nothing has changed since the last fit: leave the page alone (measuring means setting the zoom to 1 for a moment,
+               // which closed the hint bubble under the pointer)
+               function sig() { return [wrap.clientWidth, document.documentElement.clientWidth, Math.round(card.getBoundingClientRect().width), el.textContent.length, $(el).find("table").map(function() { return this.offsetWidth; }).get().join(",")].join("|"); }
+               if (el.__fit === sig()) return;
                el.style.zoom = 1;
                var chrome = card.getBoundingClientRect().width - par.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
                var room = Math.min(wrap.clientWidth, document.documentElement.clientWidth - wrap.getBoundingClientRect().left - 16);
@@ -10034,6 +10082,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
                var go = gt(prev - z, 0.002) || gt(z - prev, 0.03);
                if (!go) { if (gt(z, 0.999)) { go = gt(1, prev + 0.001); } }
                el.style.zoom = go ? z : prev;
+               el.__fit = sig();
              });
            }
            window.fairyVFit = fit;
@@ -21912,10 +21961,10 @@ server <- shinyServer(function(input, output, session) {
                   class = "model-card",
                   if (nzchar(model_nm)) div(class = "model-card-title", model_nm),
                   uiOutput(paste0("v_meta_", i)),
-                  if (isTRUE(input$v_rep_both)) div(class = "fairy-v-both",
-                    div(div(class = "fairy-v-both-cap", "Numbers"), DT::dataTableOutput(id)),
-                    div(div(class = "fairy-v-both-cap", "Words"), DT::dataTableOutput(paste0(id, "_w")))
-                  ) else DT::dataTableOutput(id)
+                  div(class = "fairy-v-both",
+                    div(class = "fairy-v-num", div(class = "fairy-v-both-cap", "Numbers"), DT::dataTableOutput(id)),
+                    div(class = "fairy-v-word", div(class = "fairy-v-both-cap", "Words"), DT::dataTableOutput(paste0(id, "_w")))
+                  )
                 )
               })
             )
@@ -21983,15 +22032,10 @@ server <- shinyServer(function(input, output, session) {
                   }
                   div(class = "fairy-v-meta", txt)
                 })
-                v_render <- function(force_words = NA) DT::renderDataTable({
-                  # Reads input$v_rep_words live, inside the render expression
-                  # (not baked in once at Go-time) — same trap as the earlier
-                  # "Model insights" checkbox: a value computed once outside a
-                  # render*()/reactive() block doesn't retrigger when the
-                  # checkbox changes afterward, only when Go runs again.
+                v_render <- function(words) DT::renderDataTable({
                   display_t <- pl_t
-                  # force_words: NA = follow the checkboxes; with 'numbers and words side by side' the first table shows numbers, the second (TRUE) words
-                  if (isTRUE(if (is.na(force_words)) isTRUE(input$v_rep_words) && !isTRUE(input$v_rep_both) else force_words)) {
+                  # the first table of a card shows numbers, the second words; which one is visible is decided in the browser
+                  if (words) {
                     # Cast 0/1 vertex coordinates as words ("none"/"all"),
                     # same convention as Tables 1-2 in the paper: "a randomly
                     # drawn person cringes with probability one precisely
@@ -22053,18 +22097,17 @@ server <- shinyServer(function(input, output, session) {
                   colnames(display_t)[1] <- "Vertex"
                   DT::datatable(display_t, escape = FALSE, options = list(
                     scrollX = TRUE,
-                    rowCallback = DT::JS(sprintf("function(row, data, index) { var u = %s; if (u[index]) $(row).addClass('fairy-v-unique'); }", jsonlite::toJSON(as.logical(uniq_flags & isTRUE(input$v_shared))))),
+                    rowCallback = DT::JS(sprintf("function(row, data, onPage, shown, index) { var u = %s; if (u[index]) $(row).addClass('fairy-v-unique'); }", jsonlite::toJSON(as.logical(uniq_flags & isTRUE(input$v_shared))))),
                     dom = if (many_rows) "lfrtip" else "t",
                     paging = many_rows,
                     # the number of entries chosen once stays when the table is drawn again (words, compare, unique ...)
                     initComplete = DT::JS("function(settings) { var n = window.fairyVLen; if (n && settings._iDisplayLength !== n) this.api().page.len(n).draw(false); }"),
-                    drawCallback = DT::JS(
-                      "function() { if (window.MathJax && MathJax.Hub) {",
-                      "setTimeout(function() { MathJax.Hub.Queue(['Typeset', MathJax.Hub]); }, 30); } }"
-                    )
+                    # the column names are LaTeX: set once per name and copied into every table (see window.fairyTexHeads)
+                    headerCallback = DT::JS("function() { if (window.fairyTexHeads) window.fairyTexHeads(this.api()); }"),
+                    drawCallback = DT::JS("function() { if (window.fairyTexHeads) window.fairyTexHeads(this.api()); }")
                   ))
                 }, server = FALSE)   # client-side paging: Show N entries must not need a round trip to the R process
-                output[[id]] <- v_render()
+                output[[id]] <- v_render(FALSE)
                 output[[paste0(id, "_w")]] <- v_render(TRUE)
               })
             }
