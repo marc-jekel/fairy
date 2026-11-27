@@ -22035,8 +22035,8 @@ server <- shinyServer(function(input, output, session) {
                     v_lab <- vapply(seq_along(v_lab), function(j) {
                       from <- Filter(function(nm) !is.null(by_name[[nm]]) && mine[j] %in% by_name[[nm]]$keys, mix_srcs)
                       if (!length(from)) return(v_lab[j])
-                      paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("from:", paste(from, collapse = " | ")), attribute = TRUE), "'>",
-                             htmltools::htmlEscape(paste("from", paste(vapply(from, short_model_name, character(1)), collapse = ", "))), "</span>")
+                      paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("a vertex of these components of the mixture:", paste(from, collapse = " | ")), attribute = TRUE), "'>",
+                             htmltools::htmlEscape(paste(if (length(from) == 1) "from component" else "from components", paste(vapply(from, short_model_name, character(1)), collapse = ", "))), "</span>")
                     }, character(1))
                   }
                   display_t[, 1] <- v_lab
