@@ -1980,6 +1980,8 @@ ui <- shinyUI(fluidPage(
       .model-card table td .MathJax { display: inline-block; padding: 2px 3px 3px; }
       .fairy-v-shared { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 11px; color: var(--fairy-primary, #3a6df0);
         background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 12%, transparent); }
+      /* inside another model without being its vertex: outlined, so that it is not mistaken for a shared vertex */
+      .fairy-v-inside { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 11px; color: var(--fairy-text-muted, #667085); border: 1px dashed color-mix(in srgb, var(--fairy-text-muted, #667085) 70%, transparent); }
       .fairy-toolbar-iconbtn.active { background: color-mix(in srgb, var(--fairy-primary, #3a6df0) 22%, transparent) !important; color: var(--fairy-primary, #3a6df0) !important; }
       .fairy-h-cards-wrap .model-card .fairy-card-expand { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 6px; width: 20px; height: 20px; padding: 0; z-index: 6;
         border: 0; border-radius: 5px; background: transparent; color: var(--fairy-text-muted, #667085); cursor: pointer; }
@@ -9950,7 +9952,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Numbers and words side by side", `data-mode` = "both", icon("table-columns"))
           ),
           tags$div(id = "v_compare_cap", class = "fairy-rail-cap", "Compare"),
-          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share (vertices only this model has are tinted)",
+          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share ('also in') or contain without having them as vertices ('lies in'); vertices no other model lists are tinted",
             tags$button(id = "v_shared_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Mark shared vertices", icon("link"))),
           tags$span(id = "v_unique_wrap", class = "fairy-tooltip", `data-tooltip` = "Show only the vertices that no other model has",
             tags$button(id = "v_unique_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Show only unique vertices", icon("filter"))),
@@ -21921,8 +21923,19 @@ server <- shinyServer(function(input, output, session) {
             if (is.null(t) || nrow(t) == 0) return(NULL)
             m <- matrix(q2d(unlist(t[, 2:ncol(t)])), nrow = nrow(t))
             nm_t <- as.character(t[1, 1])
-            list(name = nm_t, derived = nm_t %in% derived_names_now, inter = nm_t %in% derived_names_now && is.null(get0(nm_t, envir = mix_components, inherits = FALSE)), keys = apply(m, 1, function(r) paste(round(r, 6), collapse = ",")))
+            list(name = nm_t, derived = nm_t %in% derived_names_now, inter = nm_t %in% derived_names_now && is.null(get0(nm_t, envir = mix_components, inherits = FALSE)), keys = apply(m, 1, function(r) paste(round(r, 6), collapse = ",")), pts = m, cols = colnames(t)[-1])
           })
+          # does vertex i of model 'my' satisfy all constraints of model 'o' (its H-representation)? A vertex can lie inside another
+          # model without being one of that model's vertices. Same parameters in the same order only; NULL = cannot be said.
+          lies_in <- function(my, o) {
+            h <- isolate(h_reactive[[vkey_tab[[o]]$name]]); pts <- vkey_tab[[my]]$pts
+            if (is.null(h) || ncol(h) - 2L != ncol(pts) || !identical(vkey_tab[[my]]$cols, vkey_tab[[o]]$cols)) return(NULL)
+            if (!is.null(colnames(h)) && !identical(colnames(h)[-(1:2)], vkey_tab[[my]]$cols)) return(NULL)
+            hn <- q2d(h); if (!nrow(hn)) return(rep(TRUE, nrow(pts)))
+            slack <- hn[, -(1:2), drop = FALSE] %*% t(pts) + hn[, 2]        # rows: constraints, columns: vertices
+            eq <- hn[, 1] == 1
+            colSums(slack < -1e-9) == 0 & colSums(abs(slack[eq, , drop = FALSE]) > 1e-9) == 0
+          }
 
           # the models a vertex list is compared with: the ordinary models; a mixture is not compared with its own components
           # (its vertices are theirs by construction, the "from" tag says that), an intersection with all ordinary models
@@ -22003,6 +22016,16 @@ server <- shinyServer(function(input, output, session) {
                       lab <- paste("also in", paste(vapply(others, short_model_name, character(1)), collapse = ", "))   # the names of all other models that have this vertex
                       paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("also in:", paste(others, collapse = " | ")), attribute = TRUE), "'>", htmltools::htmlEscape(lab), "</span>")
                     }, character(1))
+                    # second mark: the other models that contain this vertex without having it as a vertex
+                    if (isTRUE(input$v_shared) && n_other > 0) {
+                      within <- lapply(comp, function(o) tryCatch(lies_in(my_i, o), error = function(e) NULL))
+                      v_lab <- vapply(seq_along(v_lab), function(j) {
+                        ins <- unlist(Map(function(o, w) if (!is.null(w) && w[j] && !(mine[j] %in% vkey_tab[[o]]$keys)) vkey_tab[[o]]$name, comp, within))
+                        if (!length(ins)) return(v_lab[j])
+                        paste0(v_lab[j], " <span class='fairy-v-inside' title='", htmltools::htmlEscape(paste("lies in (satisfies all constraints, but is not a vertex there):", paste(ins, collapse = " | ")), attribute = TRUE), "'>",
+                               htmltools::htmlEscape(paste("lies in", paste(vapply(ins, short_model_name, character(1)), collapse = ", "))), "</span>")
+                      }, character(1))
+                    }
                   }
                   # a mixture: say which of its models each vertex comes from (the vertices of a mixture are vertices of its models)
                   mix_srcs <- if (!is.null(vkey_tab[[my_i]]) && isTRUE(vkey_tab[[my_i]]$derived)) get0(vkey_tab[[my_i]]$name, envir = mix_components, inherits = FALSE) else NULL
