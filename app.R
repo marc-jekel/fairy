@@ -5458,7 +5458,7 @@ ui <- shinyUI(fluidPage(
           $id('fairy-run-card').classList.toggle('fairy-run-retrywait', running && !cancelable);
           // vertex window: Skip makes sense only once the vertices are being computed (a model in the last column is running);
           // before that the H-representations (and the mixtures, inside the main process) are built and cannot be interrupted
-          var vPhase = Object.keys(rows).some(function(n) { var c = rows[n].cells[rows[n].cells.length - 1]; return c && c.getAttribute('data-state') === 'run'; });
+          var vPhase = Object.keys(rows).some(function(n) { var c = rows[n].cells[rows[n].cells.length - 1]; if (c && c.getAttribute('data-state') === 'run') return true; var tr = rows[n].tr; return tr.classList.contains('fairy-run-kind-items') ? rows[n].cells[0].getAttribute('data-state') === 'run' : false; });
           $id('fairy-run-card').classList.toggle('fairy-run-vphase', vPhase);
           // what Skip and Retry do depends on the window: the hint says so
           var hintSkip = cancelInput === 'ex_skip' ? 'Skip the exact calculation of this model: the approximation is used for it instead'
@@ -5470,8 +5470,10 @@ ui <- shinyUI(fluidPage(
             // in the exact-volume window nothing is skipped: the model gets the algorithm instead, and the buttons say so
             var isUndo = b.classList.contains('fairy-run-rowundo');
             b.textContent = isUndo ? 'Retry' : 'Skip';
-            b.removeAttribute('title'); b.setAttribute('data-fairy-title', b.classList.contains('fairy-run-rowundo') ? hintUndo
-              : (isMix ? 'Skip the V-representation of this mixture for this run only: a mixture always has one, the next Go calculates it again' : hintSkip));
+            var tr0 = b.closest('tr'), st0 = tr0 ? tr0.querySelectorAll('[data-state]') : [];
+            var isCheck = cancelInput === 'v_cancel' ? (tr0 ? (tr0.classList.contains('fairy-run-kind-items') ? (st0.length ? ['run', 'wait', 'skip'].indexOf(st0[0].getAttribute('data-state')) !== -1 : false) : false) : false) : false;
+            b.removeAttribute('title'); b.setAttribute('data-fairy-title', b.classList.contains('fairy-run-rowundo') ? (isCheck ? 'Check this model for redundant constraints after all' : hintUndo)
+              : (isCheck ? 'Skip the check for redundant constraints (it can take hours for large models): the model is used with all its constraints' : (isMix ? 'Skip the V-representation of this mixture for this run only: a mixture always has one, the next Go calculates it again' : hintSkip)));
           });
           // after the exact volume has finished, a skipped model can still be taken back (the run is repeated, the rest comes from the cache)
           $id('fairy-run-card').classList.toggle('fairy-run-doneundo', !running && (cancelInput === 'ex_skip' || cancelInput === 'v_cancel'));
@@ -10925,7 +10927,7 @@ server <- shinyServer(function(input, output, session) {
   mix_job_script <- c(
     "suppressMessages(library(rcdd))",
     "a <- commandArgs(TRUE); inp <- readRDS(a[1])",
-    "res <- tryCatch({",
+    "res <- tryCatch(if (identical(inp$kind, 'reduce')) list(h = redundant(inp$m)$output) else {",
     "  V_sel <- lapply(inp$sel, function(m) {",
     "    h_comp <- inp$h[[m]]",
     "    if (ncol(h_comp) != ncol(inp$cube)) return(NULL)",
@@ -10947,6 +10949,12 @@ server <- shinyServer(function(input, output, session) {
     "}, error = function(e) list(error = conditionMessage(e)))",
     "saveRDS(res, a[2])"
   )
+  # large replication models: which jobs check for redundant constraints (name -> what is needed to skip or repeat the check)
+  red_jobs <- new.env()
+  red_note <- function(m) {
+    fairy_notify(paste0(m, ": not checked for redundant constraints"),
+      "The model is used with all its constraints; some of them may be implied by the others.", type = "warning")
+  }
   mix_start_jobs <- function(pending) {
     mix_kill_all()
     d <- tempfile("mixrun_"); dir.create(d)
@@ -10957,7 +10965,7 @@ server <- shinyServer(function(input, output, session) {
     mix_job$parallel <- isTRUE(isolate(input$use_parallel))
     mix_job$active <- TRUE
     session$sendCustomMessage("fairy_run_cancelable", list(on = TRUE, input = "v_cancel", label = "Skip all"))
-    for (m in nms) fairy_run_row(m, "mixture", h = "wait", v = "wait")
+    for (m in nms) if (identical(pending[[m]]$input$kind, "reduce")) fairy_run_row(m, "items", h = "wait", v = "wait") else fairy_run_row(m, "mixture", h = "wait", v = "wait")
   }
   observe({
     if (!isTRUE(mix_job$active)) return()
@@ -10968,7 +10976,11 @@ server <- shinyServer(function(input, output, session) {
         idx <- match(m, nms)
         res <- tryCatch(readRDS(file.path(d, paste0("out", idx, ".rds"))), error = function(e) list(error = "the calculation did not finish"))
         assign(isolate(mix_job$sigs)[[m]], res, envir = mixture_results)
-        fairy_run_row(m, h = if (is.null(res$error)) "done" else "fail", v = if (is.null(res$error)) "done" else "fail")
+        if (!is.null(red_jobs[[m]])) {
+          # a failed check keeps all constraints (marked as not checked)
+          if (!is.null(res$error)) { assign(red_jobs[[m]]$sig, list(h = red_jobs[[m]]$raw, unchecked = TRUE), envir = mixture_results); red_note(m) }
+          fairy_run_row(m, h = if (is.null(res$error)) "done" else "warn", v = "wait")
+        } else fairy_run_row(m, h = if (is.null(res$error)) "done" else "fail", v = if (is.null(res$error)) "done" else "fail")
         procs[[m]] <- NULL
       }
     }
@@ -10979,7 +10991,7 @@ server <- shinyServer(function(input, output, session) {
         c(file.path(d, "job.R"), file.path(d, paste0("in", idx, ".rds")), file.path(d, paste0("out", idx, ".rds"))), cleanup_tree = TRUE),
         error = function(e) NULL)
       if (is.null(pr)) { assign(isolate(mix_job$sigs)[[m]], list(error = "the calculation could not be started"), envir = mixture_results); fairy_run_row(m, h = "fail", v = "fail") }
-      else { procs[[m]] <- pr; fairy_run_row(m, h = "run", v = "run") }
+      else { procs[[m]] <- pr; if (is.null(red_jobs[[m]])) fairy_run_row(m, h = "run", v = "run") else fairy_run_row(m, h = "run", v = "wait") }
     }
     mix_job$procs <- procs; mix_job$queue <- queue
     if (length(queue) == 0 && length(procs) == 0) {
@@ -10992,7 +11004,14 @@ server <- shinyServer(function(input, output, session) {
   # a mixture is skipped (this run only); any other model in the list: its V-representation is switched off (as everywhere else)
   mix_skip <- function(m) {
     procs <- isolate(mix_job$procs); queue <- isolate(mix_job$queue)
-    if (!is.null(procs[[m]]) || m %in% queue) {
+    if (!is.null(red_jobs[[m]]) && m %in% isolate(mix_job$names)) {
+      # skipping the check: the model is used with all its constraints
+      if (is.null(procs[[m]]) && !(m %in% queue)) return()
+      if (!is.null(procs[[m]])) { try(procs[[m]]$kill_tree(), silent = TRUE); procs[[m]] <- NULL; mix_job$procs <- procs }
+      mix_job$queue <- setdiff(queue, m)
+      assign(red_jobs[[m]]$sig, list(h = red_jobs[[m]]$raw, unchecked = TRUE), envir = mixture_results)
+      fairy_run_row(m, h = "skip", v = "wait"); red_note(m)
+    } else if (!is.null(procs[[m]]) || m %in% queue) {
       if (!is.null(procs[[m]])) { try(procs[[m]]$kill_tree(), silent = TRUE); procs[[m]] <- NULL; mix_job$procs <- procs }
       mix_job$queue <- setdiff(queue, m)
       mix_job$skipped <- unique(c(isolate(mix_job$skipped), m)); mix_job$stale <- TRUE
@@ -11003,7 +11022,11 @@ server <- shinyServer(function(input, output, session) {
     }
   }
   mix_unskip <- function(m) {
-    if (m %in% isolate(mix_job$skipped)) {
+    if (!is.null(red_jobs[[m]]) && m %in% isolate(mix_job$names)) {
+      if (exists(red_jobs[[m]]$sig, envir = mixture_results, inherits = FALSE)) rm(list = red_jobs[[m]]$sig, envir = mixture_results)
+      mix_job$queue <- unique(c(isolate(mix_job$queue), m))
+      fairy_run_row(m, h = "wait", v = "wait")
+    } else if (m %in% isolate(mix_job$skipped)) {
       mix_job$skipped <- setdiff(isolate(mix_job$skipped), m)
       mix_job$queue <- c(isolate(mix_job$queue), m)
       fairy_run_row(m, h = "wait", v = "wait")
@@ -11324,6 +11347,10 @@ server <- shinyServer(function(input, output, session) {
     if (!isTRUE(isolate(v_state$active))) {
       # after the run: the V switch of the model is on again and Go is repeated, the rest comes from the cache
       m0 <- input$v_unskip_model
+      # a skipped redundancy check is taken back: forget its stand-in result, Go then checks
+      if (!is.null(red_jobs[[m0]]) && isTRUE(get0(red_jobs[[m0]]$sig, envir = mixture_results, inherits = FALSE)$unchecked)) {
+        rm(list = red_jobs[[m0]]$sig, envir = mixture_results); last_recomputed_snapshot(NULL)
+      }
       if (is.null(get0(m0, envir = mix_components, inherits = FALSE))) set_v_included(m0, TRUE)
       v_skipped_mem(setdiff(isolate(v_skipped_mem()), m0))
       shinyjs::runjs("var g = document.getElementById('go_v_h'); if (g) g.click();")
@@ -21176,6 +21203,7 @@ server <- shinyServer(function(input, output, session) {
       items_name_by_pos <- rep(NA_character_, length(items_specs))
 
       if (!is.null(items_specs) && length(items_specs) > 0) {
+        red_pending <- list()   # large replication models that still have to be checked for redundant constraints
         for (spec_pos in seq_along(items_specs)) {
           spec <- items_specs[[spec_pos]]
           base_m  <- spec$base
@@ -21215,11 +21243,15 @@ server <- shinyServer(function(input, output, session) {
           items_name_by_pos[spec_pos] <- items_name
 
           if (!items_name %in% items_names) {
+            red_wait <- NULL
             cached_h <- isolate(h_reactive[[items_name]])
             if (!is.null(cached_h) && !base_m %in% recomputed_models &&
-                identical(attr(cached_h, "type_assignment"), cur_assignment)) {
+                identical(attr(cached_h, "type_assignment"), cur_assignment) &&
+                # a skipped check that was taken back ('Retry'), or has been made since, is not served from the cache
+                !(isTRUE(attr(cached_h, "redundancy_unchecked")) && !is.null(red_jobs[[items_name]]) &&
+                  !isTRUE(get0(red_jobs[[items_name]]$sig, envir = mixture_results, inherits = FALSE)$unchecked))) {
               items_names <- c(items_names, items_name)
-              fairy_run_row(items_name, "items", h = "cached")
+              fairy_run_row(items_name, "items", h = if (isTRUE(attr(cached_h, "redundancy_unchecked"))) "skip" else "cached")
             } else {
               fairy_run_row(items_name, "items", h = "run")
 
@@ -21232,28 +21264,44 @@ server <- shinyServer(function(input, output, session) {
                 m_mat <- if (!is.null(spec$labs)) build_labs_h(h_base, spec) else build_items_h_mixed(h_base, factors, pf, factor_types, eps_per_param)
                 saved_cn <- colnames(m_mat)
                 m_mat <- d2q(m_mat); attr(m_mat, "representation") <- "H"
-                # redundant() is an LP per row: 728 rows already take about 95 s, and the 4,032 rows of Model 10 across 3 labs (substitutable)
-                # run for hours (also the 192 rows of Model 10 joint take seconds). Checked for Models 4, 9 and 10 (up to 2 labs): the replication rows are not
-                # redundant, so matrices of more than 100 rows are used as they are (as with reduce = FALSE in the fairy package).
+                # redundant() is an LP per row: small matrices are reduced at once; larger ones in their own R process (it can
+                # take hours, for example 4,032 rows of Model 10 across 3 labs), with the time shown and a button to skip it
+                unchecked <- FALSE
                 if (nrow(m_mat) > 1 && nrow(m_mat) <= 100) {
                   m_mat <- redundant(m_mat)$output; attr(m_mat, "representation") <- "H"
+                } else if (nrow(m_mat) > 100) {
+                  tf <- tempfile(); saveRDS(unname(m_mat), tf, version = 2, compress = FALSE)
+                  red_sig <- paste0("redundancy_", unname(tools::md5sum(tf))); unlink(tf)
+                  red_res <- get0(red_sig, envir = mixture_results, inherits = FALSE)
+                  assign(items_name, list(sig = red_sig, raw = m_mat), envir = red_jobs)
+                  if (is.null(red_res)) red_wait <- list(sig = red_sig, input = list(kind = "reduce", m = m_mat))
+                  else { m_mat <- red_res$h; attr(m_mat, "representation") <- "H"; unchecked <- isTRUE(red_res$unchecked) }
                 }
                 colnames(m_mat) <- saved_cn
                 attr(m_mat, "type_assignment") <- cur_assignment
+                if (unchecked) attr(m_mat, "redundancy_unchecked") <- TRUE
                 m_mat
               }, error = function(e) { message("items error [", items_name, "]: ", conditionMessage(e)); NULL })
 
-              if (!is.null(h_it)) {
+              if (!is.null(red_wait)) {
+                red_pending[[items_name]] <- red_wait    # checked first; the run is repeated when that is done
+              } else if (!is.null(h_it)) {
                 h_reactive[[items_name]] <- h_it
                 items_names <- c(items_names, items_name)
                 recomputed_models <- c(recomputed_models, items_name)
-                fairy_run_row(items_name, h = "done")
+                fairy_run_row(items_name, h = if (isTRUE(attr(h_it, "redundancy_unchecked"))) "skip" else "done")
               } else {
                 fairy_run_row(items_name, h = "fail")
                 fairy_notify(paste0("Failed: ", items_name), "Check the R console for details.", type = "error")
               }
             }
           }
+        }
+        # start the checks and stop here; the run is repeated when they are done (their results are then taken from mixture_results)
+        if (length(red_pending) > 0) {
+          mix_start_jobs(red_pending)
+          last_recomputed_snapshot(NULL)
+          return(invisible())
         }
       }
 
