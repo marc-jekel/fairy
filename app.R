@@ -9952,7 +9952,7 @@ var ow = Math.max(0, Math.min(cx + cw, r.r + pad) - Math.max(cx, r.l - pad)), oh
             tags$button(type = "button", class = "fairy-tooltip", `data-tooltip` = "Numbers and words side by side", `data-mode` = "both", icon("table-columns"))
           ),
           tags$div(id = "v_compare_cap", class = "fairy-rail-cap", "Compare"),
-          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share ('also in') or contain without having them as vertices ('lies in'); vertices no other model lists are tinted",
+          tags$span(id = "v_shared_wrap", class = "fairy-tooltip", `data-tooltip` = "Mark vertices that other models share ('vertex of') or contain without having them as vertices ('inside ..., not a vertex'); vertices no other model lists are tinted",
             tags$button(id = "v_shared_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Mark shared vertices", icon("link"))),
           tags$span(id = "v_unique_wrap", class = "fairy-tooltip", `data-tooltip` = "Show only the vertices that no other model has",
             tags$button(id = "v_unique_btn", type = "button", class = "fairy-toolbar-iconbtn", `aria-pressed` = "false", `aria-label` = "Show only unique vertices", icon("filter"))),
@@ -22013,8 +22013,8 @@ server <- shinyServer(function(input, output, session) {
                     if (isTRUE(input$v_shared)) v_lab <- vapply(seq_along(v_lab), function(j) {
                       others <- unlist(lapply(comp, function(o) if (mine[j] %in% vkey_tab[[o]]$keys) vkey_tab[[o]]$name))
                       if (!length(others)) return(v_lab[j])
-                      lab <- paste("also in", paste(vapply(others, short_model_name, character(1)), collapse = ", "))   # the names of all other models that have this vertex
-                      paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("also in:", paste(others, collapse = " | ")), attribute = TRUE), "'>", htmltools::htmlEscape(lab), "</span>")
+                      lab <- paste("vertex of", paste(vapply(others, short_model_name, character(1)), collapse = ", "))   # the names of all other models that have this vertex
+                      paste0(v_lab[j], " <span class='fairy-v-shared' title='", htmltools::htmlEscape(paste("also a vertex of:", paste(others, collapse = " | ")), attribute = TRUE), "'>", htmltools::htmlEscape(lab), "</span>")
                     }, character(1))
                     # second mark: the other models that contain this vertex without having it as a vertex
                     if (isTRUE(input$v_shared) && n_other > 0) {
@@ -22022,8 +22022,8 @@ server <- shinyServer(function(input, output, session) {
                       v_lab <- vapply(seq_along(v_lab), function(j) {
                         ins <- unlist(Map(function(o, w) if (!is.null(w) && w[j] && !(mine[j] %in% vkey_tab[[o]]$keys)) vkey_tab[[o]]$name, comp, within))
                         if (!length(ins)) return(v_lab[j])
-                        paste0(v_lab[j], " <span class='fairy-v-inside' title='", htmltools::htmlEscape(paste("lies in (satisfies all constraints, but is not a vertex there):", paste(ins, collapse = " | ")), attribute = TRUE), "'>",
-                               htmltools::htmlEscape(paste("lies in", paste(vapply(ins, short_model_name, character(1)), collapse = ", "))), "</span>")
+                        paste0(v_lab[j], " <span class='fairy-v-inside' title='", htmltools::htmlEscape(paste("satisfies all constraints of these models, but is not one of their vertices:", paste(ins, collapse = " | ")), attribute = TRUE), "'>",
+                               htmltools::htmlEscape(paste0("inside ", paste(vapply(ins, short_model_name, character(1)), collapse = ", "), ", not a vertex")), "</span>")
                       }, character(1))
                     }
                   }
