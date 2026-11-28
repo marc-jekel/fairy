@@ -745,7 +745,7 @@ vignette shows the constraint count before that step
 of non-redundant inequalities:</p>
 <div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a><span class="fu">nrow</span>(<span class="fu">fairy_replicate</span>(m<span class="sc">$</span>M10, <span class="dv">3</span>, <span class="st">&quot;substitutable&quot;</span>, <span class="at">reduce =</span> <span class="cn">FALSE</span>))</span>
 <span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a><span class="co">#&gt; [1] 4032</span></span></code></pre></div>
-<p>The remaining cells of this row, the 46,739 vertices and the upper
+<p>The remaining cells of this row, the 46,740 vertices and the upper
 bound on the Bayes factor, take very long (many hours) in 18 dimensions:
 <code>fairy_info(fairy_replicate(m$M10, 3, &quot;substitutable&quot;), volume = FALSE)</code>.
 The script <code>Tbl_2_Replication.R</code> reads “not computed” for
