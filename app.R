@@ -13839,7 +13839,7 @@ server <- shinyServer(function(input, output, session) {
               choiceNames = list(
                 HTML("<b>joint</b>: the model holds in every lab, the labs are independent"),
                 HTML("<b>substitutable</b>: the order also holds across labs (any lab against any lab)"),
-                HTML("<b>identical</b>: a probability has the same value in all labs"),
+                HTML("<b>identical (interchangeable parameters)</b>: a probability has the same value in all labs"),
                 HTML("<b>average</b>: the model holds for each probability's average over the labs")),
               choiceValues = c("joint", "substitutable", "identical", "average")),
             conditionalPanel("input.labs_type == 'identical'",
