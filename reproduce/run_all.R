@@ -1,21 +1,15 @@
 # Reproduces every figure and table of the paper and of the online supplement that the fairy produces: one command, all scripts in turn.
 # Needs the R package fairy; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript run_all.R          (fast version: all scripts; 6 to 12 minutes, depending on the computer)
-#       Rscript run_all.R slow     (slow version: also three more very small Bayes factors of Table E3; 30 to 50 minutes)
-#                                  in R or RStudio:  slow <- TRUE; source("run_all.R")
-#       Rscript run_all.R quick    (skips the slow data analysis of Tables E3 and E5)
-# A few cells read "not computed" or show an upper limit. The very large models (18 dimensions) are not part of either version;
-# they can be switched on at the top of their script:
-#       list_all_vertices_model_10 <- TRUE   in Tbl_2_Replication.R   (Model 10, substitutable version, Table 2)
-#       compute_direct <- TRUE               in Tbl_E6_Replication.R (joint and substitutable replication models, Table E6)
+# Run:  Rscript run_all.R          (all scripts; 6 to 12 minutes, depending on the computer)
+#       Rscript run_all.R quick    (skips the data analysis of Tables E3 and E5)
+# A few cells are not computed or show only an upper limit: the very large models (18 dimensions) and some extremely small Bayes factors.
+# The data analyses of Tables E3, E5 and E6 were done with QTest; QTest_input_files.R writes the input files to repeat them there.
 # Every script writes its PDFs next to itself; this script lists them at the end together with the run time of every script
 # and writes sessionInfo.txt (R, fairy and package versions) and Reproduction_report.pdf: one file with the console output of every script,
 # its figures and tables, and the versions (needs the R package qpdf; without it the report is skipped).
 scripts <- c("Figure_2_Hrep_Model4.R", "Figure_3_4_Vrep.R", "Figure_5_Polytopes.R", "Tbl_1_Relationships.R", "Tbl_2_Replication.R",
-             "Figure_D01-D20_Hrep_Vrep_Models.R", "Tbl_E2_E4_Data.R", "Tbl_E3_E5_DataAnalysis.R", "Tbl_E6_Replication.R", "Tbl_F1_HSM.R", "Tbl_F2_HSM.R", "Tbl_F3_HSM.R", "Tbl_F4_HSM.R")
+             "Figure_D01-D20_Hrep_Vrep_Models.R", "Tbl_E2_E4_Data.R", "Tbl_E3_E5_DataAnalysis.R", "Tbl_E6_Replication.R", "Tbl_F1_HSM.R", "Tbl_F2_HSM.R", "Tbl_F3_HSM.R", "Tbl_F4_HSM.R", "QTest_input_files.R")
 if ("quick" %in% commandArgs(TRUE)) scripts <- setdiff(scripts, "Tbl_E3_E5_DataAnalysis.R")
-slow <- (exists("slow") && isTRUE(slow)) || "slow" %in% commandArgs(TRUE)
-cat(if (slow) "Slow version (30 to 50 minutes)\n" else "Fast version (6 to 12 minutes); slow version: Rscript run_all.R slow\n")
 rscript <- file.path(R.home("bin"), "Rscript")
 before  <- list.files(pattern = "\\.pdf$")
 logs <- file.path(tempdir(), paste0(sub("\\.R$", "", scripts), ".txt"))     # what every script prints to the console
@@ -23,7 +17,7 @@ secs <- status <- numeric(length(scripts))
 for (i in seq_along(scripts)) {
   cat(sprintf("[%d/%d] %s ... ", i, length(scripts), scripts[i])); flush.console()
   t0 <- Sys.time()
-  status[i] <- system2(rscript, c(scripts[i], if (slow) "slow"), stdout = logs[i], stderr = logs[i])
+  status[i] <- system2(rscript, scripts[i], stdout = logs[i], stderr = logs[i])
   secs[i] <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
   cat(if (status[i] == 0) "done" else "FAILED", sprintf("(%.0f s)\n", secs[i]))
 }

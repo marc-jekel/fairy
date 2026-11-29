@@ -4,7 +4,6 @@
 # run through fairy_analyze_multinomineq(). Frequentist p-values (Fp) are computed by the software QTest and are not part of this script.
 # Needs the R packages fairy (0.7.2 or newer), multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
 # Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; 4 to 7 minutes)
-#       Rscript Tbl_E3_E5_DataAnalysis.R slow   (also three more very small Bayes factors; 25 to 45 minutes)
 source("_models.R"); source("_table_pdf.R")
 
 
@@ -15,10 +14,7 @@ settings <- list(bf_samples = 1e6, seed = 2026)     # more samples = more precis
 
 # Some Bayes factors are so small that not one sample falls inside the model: the plain estimate is 0. multinomineq can then
 # compute them stepwise (one constraint after the other). This takes longer, so it is switched on for the cells where it finishes:
-# slow version: also three cells, together about 20 minutes more (add "slow" to the command, or in R: slow <- TRUE)
-compute_slow <- (exists("slow") && isTRUE(slow)) || "slow" %in% commandArgs(TRUE)
 stepwise_cells <- list("Mike's data" = c("M3", "M7", "M8"), "Meichai's data" = "M8")                   # about 3 minutes together
-if (compute_slow) { stepwise_cells[["Mike's data"]] <- c(stepwise_cells[["Mike's data"]], "M4"); stepwise_cells[["Marc's data"]] <- c("M2", "M7") }
 # Model 8 is tiny, and with Marc's data not one sample falls inside: 100 million samples give a much tighter upper limit
 more_samples <- list("Marc's data" = c(M8 = 1e8))
 stepwise <- list(step_zero = TRUE, step_samples = 1e5, step_min = 200, step_burnin = 20)             # settings of the stepwise method
@@ -55,7 +51,7 @@ rownames(tab) <- sub("M", "Model ", names(m))
 note <- paste(c("Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Frequentist p-values (Fp) come from QTest and are not shown.",
               "* No sample fell inside the model: computed with the stepwise method of multinomineq (an estimate; it can be off by some tens of percent).",
               "< : no sample fell inside the model; shown is the upper end of the interval that multinomineq reports.",
-              if (!compute_slow) "Stepwise estimates for three of the < cells of Table E3: Rscript Tbl_E3_E5_DataAnalysis.R slow",
+              "The values of the Online Supplement come from QTest (input files: QTest_input_files.R).",
               "Model 6 has an exact equality, which multinomineq approximates (a thin slab around it): its values are estimates."), collapse = "\n")
 e5 <- grepl("^Meichai", colnames(tab))                  # Table E3: Mike's data and Marc's replication; Table E5: Meichai's data
 table_pdf(tab[, !e5], "Tbl_E3_DataAnalysis.pdf", "Table E3: Mike's data and Marc's replication (Bayesian p and Bayes factor)", cex = 0.6, note = note)
