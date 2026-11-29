@@ -25,7 +25,7 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
   op <- par(family = "serif"); w <- sapply(seq_len(nc), function(j) max(strwidth(cn[j], units = "inches", cex = cex, font = 2), strwidth(x[, j], units = "inches", cex = cex))) + pad   # headers are bold
   # the page is at least as wide as the title and the note
   tt <- max(if (is.null(title)) 0 else strwidth(title, units = "inches", cex = cex * 1.15, font = 2),
-            if (is.null(note)) 0 else strwidth(note, units = "inches", cex = cex * 0.85))
+            if (is.null(note)) 0 else max(strwidth(strsplit(note, "\n", fixed = TRUE)[[1]], units = "inches", cex = cex * 0.85)) * 1.12)   # 12% margin: the drawn text can be a little wider
   dev.off()
   more <- if (is.null(note)) 0 else max(0, length(strsplit(note, "\n", fixed = TRUE)[[1]]) - 3)      # note lines beyond three
   h <- 0.27; tw <- sum(w); th <- (nr + 1) * h + (if (is.null(title)) 0 else 0.45) + (if (is.null(note)) 0 else 0.4 + 0.14 * more) + 0.3
@@ -44,6 +44,6 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
     for (j in seq_len(nc)) text(xs[j] + w[j] / 2, yc, x[i, j], cex = cex)
   }
   yb <- y0 + h * (nr + 1); segments(0.2, yb, tw + 0.2, yb)
-  if (!is.null(note)) text(0.2, yb + 0.22 + 0.07 * more, note, adj = c(0, 0.5), cex = cex * 0.85)
+  if (!is.null(note)) text(0.2, yb + 0.12, note, adj = c(0, 1), cex = cex * 0.85)              # note starts just below the table
   message("written: ", file)
 }
