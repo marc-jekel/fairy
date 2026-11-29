@@ -73,4 +73,4 @@ table_pdf(tab, "Tbl_E6_Replication.pdf", "Order-constrained inference for the re
                         "    reports a smaller value or also an upper limit.",
                         "not computed: needs the 18-dimensional model.",
                         "BF (Supplement): the value in Table E6 of the Online Supplement, computed with QTest (input files: QTest_input_files.R);",
-                        "    for Models 4 and 9 (joint and substitutable): upper limits computed from Tables E3, E5 and 2."), collapse = "\n"))
+                        "    for Models 4 and 9 (joint and substitutable): upper limits computed from Tables E3 and E5 and from Table 2 of the main text."), collapse = "\n"))
