@@ -36,12 +36,12 @@ all3 <- do.call(rbind, unname(data_sets))                                       
 qtest_data(list("All three labs" = all3), "QTest_input/data/data_Table_E6.txt")
 
 writeLines(c("Input for QTest (https://regenwetterlab.web.illinois.edu/qtest/), written by the R package fairy.",
-             "In QTest, first set the number of probabilities (6, or 18 for Table E6). A probability is the share of people who cringed (A in QTest).",
-             "data/: load with the button Load Observations.",
-             "  data_Tables_E3_E5.txt: Mike's, Marc's and Meichai's data (6 probabilities each).",
-             "  data_Table_E6.txt: all three labs in one data set (18 probabilities: Mike p1 to p6, then Marc, then Meichai).",
-             "H-representation/: the inequalities of every model without equalities; load with Load Specification.",
-             "V-representation/: the vertices of the five models with equalities (M5, M6 and the identical replication models);",
-             "  load with Load Theory, and QTest builds their H-representation from them.",
-             "The steps in QTest are described on https://modeling-for-everyone.eu/posts/qtest-analysis/"), "QTest_input/README.txt")
+             "1. Set the number of Gamble pairs: 6 for Tables E3 and E5, 18 for Table E6. A probability is the share of people who cringed (A in QTest).",
+             "2. Data (folder data): click Load Observations.",
+             "   data_Tables_E3_E5.txt: Mike's, Marc's and Meichai's data (6 probabilities each).",
+             "   data_Table_E6.txt: all three labs in one data set (18 probabilities: Mike p1 to p6, then Marc, then Meichai).",
+             "3. Models without equalities (folder H-representation): under Probabilistic specifications choose 'From file:' and click its Load button.",
+             "4. Models with equalities (folder V-representation: M5, M6 and the identical replication models): in the Theories panel click Load,",
+             "   give the theory a name, then under Probabilistic specifications choose 'Mixture from vertices'. QTest computes the inequalities.",
+             "More on the steps in QTest: https://modeling-for-everyone.eu/posts/qtest-analysis/"), "QTest_input/README.txt")
 message("written: QTest_input (", length(models), " models)")
