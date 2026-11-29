@@ -22,7 +22,7 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
   cn <- colnames(x); if (is.null(cn)) cn <- rep("", nc)
   # column widths from the widest entry (in inches)
   pdf_device(file, width = 6, height = 4)                   # only for measuring
-  op <- par(family = "serif"); w <- sapply(seq_len(nc), function(j) max(strwidth(c(cn[j], x[, j]), units = "inches", cex = cex))) + pad
+  op <- par(family = "serif"); w <- sapply(seq_len(nc), function(j) max(strwidth(cn[j], units = "inches", cex = cex, font = 2), strwidth(x[, j], units = "inches", cex = cex))) + pad   # headers are bold
   # the page is at least as wide as the title and the note
   tt <- max(if (is.null(title)) 0 else strwidth(title, units = "inches", cex = cex * 1.15, font = 2),
             if (is.null(note)) 0 else strwidth(note, units = "inches", cex = cex * 0.85))

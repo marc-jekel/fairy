@@ -63,6 +63,14 @@ for (nm in c("M4", "M9", "M10")) for (type in c("identical", "joint", "substitut
 }
 res <- do.call(rbind, lapply(rows, function(r) data.frame(model = r[[1]], type = r[[2]], Bp = as.numeric(r[[3]]), BF = as.numeric(r[[4]]), upper = as.numeric(r[[5]]))))
 print(res)
-tab <- data.frame(Model = res$model, `Replication type` = res$type, Bp = fmt_p(res$Bp), BF = fmt_bf(res), check.names = FALSE)
+# the Bayes factors as reported in Table E6 of the Online Supplement (rows in the same order), shown next to the script's values
+supplement <- c("< 1e-19", "< 1e-20", "< 1e-18",  "< 1e-9", "< 1e-5", "< 1e-3",  "< 1e-9", "> 100", "> 10,000")
+tab <- data.frame(Model = res$model, `Replication type` = res$type, Bp = fmt_p(res$Bp), BF = fmt_bf(res), `BF (Supplement)` = supplement, check.names = FALSE)
 table_pdf(tab, "Tbl_E6_Replication.pdf", "Order-constrained inference for the replication models (all three data sets jointly)", row_names = FALSE, cex = 0.7,
-          note = "Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Joint: BF = product of the three labs.\n< : no sample fell inside the model; shown is the upper end of the interval that multinomineq reports (joint: product over the labs).\nnot computed: needs the 18-dimensional model. The values of Table E6 come from QTest (input files: QTest_input_files.R).")
+          note = paste(c("Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Joint: BF = product of the three labs.",
+                        "< : not one of the random samples fell inside the model, so the script can only give an upper limit (the upper end of the interval that",
+                        "    multinomineq reports; joint: product over the labs); the more samples, the lower this limit can go. For these cells the Supplement",
+                        "    reports a smaller value or also an upper limit.",
+                        "not computed: needs the 18-dimensional model.",
+                        "BF (Supplement): the value in Table E6 of the Online Supplement, computed with QTest (input files: QTest_input_files.R); for Models 4 and 9",
+                        "    (joint and substitutable) upper limits computed from Tables E3, E5 and 2."), collapse = "\n"))
