@@ -24,15 +24,24 @@ for (nm in with_equality) {
                apply(format(round(v, 6), scientific = FALSE, trim = TRUE), 1, paste, collapse = ",")),
              file.path("QTest_input/V-representation", paste0(nm, ".csv")))
 }
-# the data: number of people asked (n) and number who cringed (k), one row per probability
-for (d in names(data_sets)) write.csv(data_sets[[d]], file.path("QTest_input/data", paste0(gsub("[^A-Za-z]+", "_", sub("'s data", "", d)), ".csv")), row.names = FALSE)
-all3 <- do.call(rbind, lapply(names(data_sets), function(d) transform(data_sets[[d]], probability = paste0(probability, "_", sub("'s data", "", d)))))
-write.csv(all3, "QTest_input/data/all_three_labs_for_Table_E6.csv", row.names = FALSE)
+# the data in QTest's format (button "Load Observations"): first line = number of probabilities, 2, number of data sets, 1 (sets have names);
+# then for every data set its name and one line per probability: how many cringed (A) and how many did not (B)
+qtest_data <- function(sets, file) {
+  out <- paste(nrow(sets[[1]]), 2, length(sets), 1)
+  for (nm in names(sets)) out <- c(out, "", paste0('"', nm, '"'), paste(sets[[nm]]$frequency, sets[[nm]]$n - sets[[nm]]$frequency))
+  writeLines(out, file)
+}
+qtest_data(data_sets, "QTest_input/data/data_Tables_E3_E5.txt")                                  # 6 probabilities, three data sets
+all3 <- do.call(rbind, unname(data_sets))                                                     # 18 probabilities: lab 1 (Mike), lab 2 (Marc), lab 3 (Meichai)
+qtest_data(list("All three labs" = all3), "QTest_input/data/data_Table_E6.txt")
 
 writeLines(c("Input for QTest (https://regenwetterlab.web.illinois.edu/qtest/), written by the R package fairy.",
-             "H-representation/: the inequalities of every model without equalities (Tables E3, E5 and E6).",
+             "In QTest, first set the number of probabilities (6, or 18 for Table E6). A probability is the share of people who cringed (A in QTest).",
+             "data/: load with the button Load Observations.",
+             "  data_Tables_E3_E5.txt: Mike's, Marc's and Meichai's data (6 probabilities each).",
+             "  data_Table_E6.txt: all three labs in one data set (18 probabilities: Mike p1 to p6, then Marc, then Meichai).",
+             "H-representation/: the inequalities of every model without equalities; load with Load Specification.",
              "V-representation/: the vertices of the five models with equalities (M5, M6 and the identical replication models);",
-             "  QTest builds their H-representation from them.",
-             "data/: n (people asked) and frequency (people who cringed) per probability; for Table E6 all three labs in one file.",
+             "  load with Load Theory, and QTest builds their H-representation from them.",
              "The steps in QTest are described on https://modeling-for-everyone.eu/posts/qtest-analysis/"), "QTest_input/README.txt")
 message("written: QTest_input (", length(models), " models)")
