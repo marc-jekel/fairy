@@ -2,7 +2,8 @@
 # Needs the R package fairy; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
 # Run:  Rscript run_all.R          (all scripts; about five minutes)
 #       Rscript run_all.R quick    (skips the slow data analysis of Tables E3 and E5)
-# Some very large models are "not computed" by default. To compute them too (many hours), set the switch at the top of the script to TRUE:
+# Fast version (this run): a few cells read "not computed" or show an upper limit. Slow version: set a switch at the top of a script to TRUE:
+#       compute_slow <- TRUE                 in Tbl_E3_E5_DataAnalysis.R (three more Bayes factors, about 30 minutes more)
 #       list_all_vertices_model_10 <- TRUE   in Tbl_2_Replication.R   (Model 10, substitutable version, Table 2)
 #       compute_direct <- TRUE               in Tbl_E6_Replication.R (joint and substitutable replication models, Table E6)
 # Every script writes its PDFs next to itself; this script lists them at the end together with the run time of every script
