@@ -9,8 +9,8 @@
 #  * joint: every lab has its own probabilities, so the labs are independent and the Bayes factor is the product of the three per-lab Bayes factors.
 #    This is fast. The Bayesian p-value of the joint model needs the 18-dimensional posterior and is "not computed" unless compute_direct <- TRUE.
 #  * substitutable: the 18-dimensional model with many constraints (Model 10: 4,032) cannot be handled quickly: these cells read "not computed"
-#    unless compute_direct <- TRUE. TRUE fits the joint and substitutable models directly in 18 dimensions (takes far too long to be practical; the values are in Table E6 of the Online Supplement. The
-#    Bayes-factor estimate may fail for the largest models).
+#    unless compute_direct <- TRUE. TRUE fits the joint and substitutable models directly in 18 dimensions (may not finish, and the Bayes-factor
+#    estimate may fail for the largest models; the values are in Table E6 of the Online Supplement).
 compute_direct <- FALSE
 # Model 9, joint: with Meichai's data not one sample falls inside the model, so only an upper limit can be given. With more samples
 # the limit gets tighter (here 100 million for that lab; takes a few minutes):
