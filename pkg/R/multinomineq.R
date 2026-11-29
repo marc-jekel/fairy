@@ -1,4 +1,4 @@
-# Text of the analysis script that ships inside the multinomineq archive (the same text as in the Shiny app).
+# Text of the analysis script that ships inside the multinomineq archive (the text of the Shiny app, with the switch `step_zero` in addition).
 # The numbers of samples, the burn-in, the prior and the seed are set afterwards (see fairy_multinomineq_script()).
 mn_script_base <- function() {
   paste(c(
@@ -52,6 +52,11 @@ mn_script_base <- function() {
     '# defaults of multinomineq. The seed makes a run repeatable.',
     'burnin_post <- 10   # posterior',
     'burnin_bf <- 5      # Bayes factors (per step)',
+    '# Stepwise estimate (multinomineq adds the constraints one after the other) for models that no sample reaches',
+    'step_zero <- FALSE   # TRUE: use it also when the plain estimate is exactly 0 (takes longer)',
+    'M_step <- M_bf       # samples per step',
+    'cmin_step <- 100     # samples that have to fall inside in every step',
+    'burnin_step <- burnin_bf',
     '',
     '#### Packages (installed if missing) ####',
     'for (p in c("multinomineq", "rcdd", "coda")) {',
@@ -425,13 +430,14 @@ mn_script_base <- function() {
     '    first <- bf["bf_0u", "bf"]',
     '    # (only for a very thin model; with data far from the model the',
     '    # stepwise method can run for a very long time)',
-    '    if (!is.finite(first)) {',
+    '    if (!is.finite(first) || (step_zero && first == 0)) {',
     '      status("very small model: stepwise estimate")',
     '      bf2 <- tryCatch(bf_binom(k = choices, n = n, ..., map = map,',
-    '        prior = prior, M = M_bf, cmin = 100, burnin = burnin_bf,',
+    '        prior = prior, M = M_step, cmin = cmin_step, burnin = burnin_step,',
     '        progress = FALSE),',
     '        error = function(e) NULL)',
-    '      if (!is.null(bf2) && is.finite(bf2["bf_0u", "bf"])) {',
+    '      if (!is.null(bf2) && is.finite(bf2["bf_0u", "bf"]) &&',
+    '          (!is.finite(first) || bf2["bf_0u", "bf"] > 0)) {',
     '        bf <- bf2',
     '        note <<- paste("The model has a very small volume:",',
     '                       "computed stepwise (less precise, see se).",',
@@ -1078,7 +1084,7 @@ mn_script_base <- function() {
 #' Text of the multinomineq analysis script
 #'
 #' The R script that is shipped inside the multinomineq archive of
-#' [fairy_write_multinomineq()] (the same text as in the Shiny app). It reads the
+#' [fairy_write_multinomineq()] (the text of the Shiny app, with the switch `step_zero` in addition). It reads the
 #' files next to it (`A_<model>.csv`, `b_<model>.csv`, optional `map_<model>.csv`
 #' and the data files), runs the analysis of every model with the `multinomineq`
 #' package (Heck & Davis-Stober, 2019) and writes `results.csv` (Bayes factors),
@@ -1091,18 +1097,27 @@ mn_script_base <- function() {
 #' @param prior The two numbers `a` and `b` of the Beta prior of every probability.
 #'   Default `c(1, 1)`, the uniform prior.
 #' @param seed Seed that makes a run repeatable. Default `1234`.
+#' @param step_zero A Bayes factor of exactly 0 means that no sample fell inside the model. With `TRUE` the script then
+#'   computes it with the stepwise method of multinomineq (as it always does when there is no number at all). This takes
+#'   longer, for data far from the model very long. Default `FALSE`; the result then comes with the interval of multinomineq.
+#' @param step_samples,step_min,step_burnin Settings of the stepwise method: samples per step (default: `bf_samples`),
+#'   samples that have to fall inside in every step (`100`) and burn-in (default: `burnin_bf`).
 #'
 #' @return One character string with the script.
 #' @examples
 #' cat(substr(fairy_multinomineq_script(bf_samples = 50000, seed = 1), 1, 300))
 #' @export
 fairy_multinomineq_script <- function(posterior_samples = 5000, bf_samples = 10000, burnin_post = 10,
-                                      burnin_bf = 5, prior = c(1, 1), seed = 1234) {
+                                      burnin_bf = 5, prior = c(1, 1), seed = 1234,
+                                      step_zero = FALSE, step_samples = NULL, step_min = 100, step_burnin = NULL) {
   if (length(prior) != 2 || any(!is.finite(prior)) || any(prior <= 0)) stop("'prior' must be two positive numbers.", call. = FALSE)
   if (posterior_samples < 100 || bf_samples < 100 || posterior_samples != round(posterior_samples) || bf_samples != round(bf_samples))
     stop("The numbers of samples must be whole numbers, 100 or more.", call. = FALSE)
   if (burnin_post < 0 || burnin_bf < 0 || burnin_post != round(burnin_post) || burnin_bf != round(burnin_bf))
     stop("Burn-in must be a whole number, 0 or more.", call. = FALSE)
+  whole <- function(x, low) length(x) == 1 && is.finite(x) && x >= low && x == round(x)
+  if ((!is.null(step_samples) && !whole(step_samples, 100)) || !whole(step_min, 1) || (!is.null(step_burnin) && !whole(step_burnin, 0)))
+    stop("'step_samples' (100 or more), 'step_min' (1 or more) and 'step_burnin' (0 or more) must be whole numbers.", call. = FALSE)
   fmt <- function(x) format(x, scientific = FALSE, trim = TRUE)
   ln <- strsplit(mn_script_base(), "\n", fixed = TRUE)[[1]]
   # "final" only says that more than the default number of samples is used (the notes of the results refer to it)
@@ -1113,6 +1128,10 @@ fairy_multinomineq_script <- function(posterior_samples = 5000, bf_samples = 100
   ln <- sub("^burnin_bf <- [0-9.]+", paste0("burnin_bf <- ", fmt(burnin_bf)), ln)
   ln <- sub("^prior <- c\\(1, 1\\)", paste0("prior <- c(", fmt(prior[1]), ", ", fmt(prior[2]), ")"), ln)
   ln <- sub("^seed <- 1234", paste0("seed <- ", fmt(round(seed))), ln)
+  if (isTRUE(step_zero)) ln <- sub("^step_zero <- FALSE", "step_zero <- TRUE ", ln)
+  if (!is.null(step_samples)) ln <- sub("^M_step <- M_bf", paste0("M_step <- ", fmt(step_samples)), ln)
+  ln <- sub("^cmin_step <- 100", paste0("cmin_step <- ", fmt(step_min)), ln)
+  if (!is.null(step_burnin)) ln <- sub("^burnin_step <- burnin_bf", paste0("burnin_step <- ", fmt(step_burnin)), ln)
   paste(ln, collapse = "\n")
 }
 

@@ -2,8 +2,8 @@
 # (Mike's data, Marc's replication with 2.5 times the sample size, and Meichai's data), Models 1 to 10.
 # Bayesian p-values (Bp) and Bayes factors (BF, against the unconstrained model) come from the R package multinomineq,
 # run through fairy_analyze_multinomineq(). Frequentist p-values (Fp) are computed by the software QTest and are not part of this script.
-# Needs the R packages fairy, multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; 30 to 80 seconds)
+# Needs the R packages fairy (0.7.2 or newer), multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
+# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 3 minutes, with compute_slow about half an hour more)
 source("_models.R"); source("_table_pdf.R")
 
 
@@ -12,31 +12,45 @@ source("_models.R"); source("_table_pdf.R")
 
 settings <- list(bf_samples = 1e6, seed = 2026)     # more samples = more precise Bayes factors
 
-analyse <- function(dat) {
+# Some Bayes factors are so small that not one sample falls inside the model: the plain estimate is 0. multinomineq can then
+# compute them stepwise (one constraint after the other). This takes longer, so it is switched on for the cells where it finishes:
+compute_slow <- FALSE     # TRUE: also three cells that take about 5 to 15 minutes each
+stepwise_cells <- list("Mike's data" = c("M3", "M7", "M8"), "Meichai's data" = "M8")                   # about 3 minutes together
+if (compute_slow) { stepwise_cells[["Mike's data"]] <- c(stepwise_cells[["Mike's data"]], "M4"); stepwise_cells[["Marc's data"]] <- c("M2", "M7") }
+stepwise <- list(step_zero = TRUE, step_samples = 1e5, step_min = 200, step_burnin = 20)             # settings of the stepwise method
+
+analyse <- function(dat, who) {
   # one call per model (the models are H-representations, Models 7 and 8 with approximate equalities, Model 10 the mixture)
   res <- lapply(names(m), function(nm) {
+    use <- if (nm %in% stepwise_cells[[who]]) c(settings, stepwise) else settings
+    if (length(use) > length(settings)) message(who, ", ", nm, ": stepwise")
     for (seed in settings$seed + 0:19) {     # the posterior sampler sometimes breaks down (most often for Model 6, exact equalities): then try another seed
       r <- fairy_analyze_multinomineq(setNames(list(m[[nm]]), nm), data = dat, n_p = 6,
-                                      settings = modifyList(settings, list(seed = seed)))$results
+                                      settings = modifyList(use, list(seed = seed)))$results
       if (is.finite(r$ppp)) break      # Model 6: exact equalities are only approximated by multinomineq (thin slabs), and about every second seed fails
     }
-    data.frame(model = nm, Bp = r$ppp, BF = r$bf_0u)
+    data.frame(model = nm, Bp = r$ppp, BF = r$bf_0u, upper = r$bf_0u_ci95,        # upper: upper end of multinomineq's interval
+               stepwise = grepl("stepwise", r$note))
   })
   do.call(rbind, res)
 }
-res <- lapply(data_sets, analyse)
+res <- Map(analyse, data_sets, names(data_sets))
 print(res)       # Bayesian p-value (Bp) and Bayes factor (BF) for every model and data set
 
 
 # ===== PART 2: layout only (formatting for the PDF); not needed for the result. =====
 fmt_p  <- function(x) ifelse(is.na(x), "N/A", ifelse(x < 0.001, "<0.001", formatC(x, digits = 2, format = "fg")))
-# a Bayes factor of 0 means "smaller than the sampler can resolve" (1 / number of samples)
-fmt_bf <- function(x) ifelse(x < 1 / settings$bf_samples, paste0("<", formatC(1 / settings$bf_samples, digits = 1, format = "e")),
-                      ifelse(x < 1e-3, formatC(x, digits = 2, format = "e"), ifelse(x >= 100, formatC(x, digits = 3, format = "fg"), formatC(x, digits = 2, format = "fg"))))
+num <- function(x) trimws(ifelse(x < 1e-3, formatC(x, digits = 2, format = "e"), ifelse(x >= 100, formatC(x, digits = 3, format = "fg"), formatC(x, digits = 2, format = "fg"))))
+up  <- function(x) { step <- 10^(floor(log10(x)) - 1); num(ceiling(x / step) * step) }                 # rounded up: stays an upper limit
+# an estimate of 0 means that no sample fell inside the model: then the upper end of multinomineq's interval is shown
+fmt_bf <- function(r) mapply(function(x, u, s) if (x > 0) paste0(num(x), if (s) " *" else "") else if (is.finite(u) && u > 0) paste0("< ", up(u)) else "not resolved", r$BF, r$upper, r$stepwise)
 tab <- do.call(cbind, lapply(names(res), function(d) {
-  out <- cbind(fmt_p(res[[d]]$Bp), fmt_bf(res[[d]]$BF)); colnames(out) <- paste(d, c("Bp", "BF")); out }))
+  out <- cbind(fmt_p(res[[d]]$Bp), fmt_bf(res[[d]])); colnames(out) <- paste(d, c("Bp", "BF")); out }))
 rownames(tab) <- sub("M", "Model ", names(m))
-note <- "Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Frequentist p-values (Fp) come from QTest and are not shown.\nModel 6 has an exact equality, which multinomineq approximates (a thin slab around it): its values are estimates."
+note <- paste("Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Frequentist p-values (Fp) come from QTest and are not shown.",
+              "* No sample fell inside the model: computed with the stepwise method of multinomineq (an estimate; it can be off by some tens of percent).",
+              "< : no sample fell inside the model; shown is the upper end of the interval that multinomineq reports.",
+              "Model 6 has an exact equality, which multinomineq approximates (a thin slab around it): its values are estimates.", sep = "\n")
 e5 <- grepl("^Meichai", colnames(tab))                  # Table E3: Mike's data and Marc's replication; Table E5: Meichai's data
 table_pdf(tab[, !e5], "Tbl_E3_DataAnalysis.pdf", "Table E3: Mike's data and Marc's replication (Bayesian p and Bayes factor)", cex = 0.6, note = note)
 table_pdf(tab[, e5], "Tbl_E5_DataAnalysis.pdf", "Table E5: Meichai's data (Bayesian p and Bayes factor)", cex = 0.6, note = note)

@@ -271,7 +271,7 @@ reduce_equal_probs <- function(h_num) {
 #'   matched to the models by their number of rows. The numbers belong to the probability name, so they stay with it when
 #'   `order` changes.
 #' @param settings A list of the arguments of [fairy_multinomineq_script()] (`posterior_samples`, `bf_samples`, `burnin_post`,
-#'   `burnin_bf`, `prior`, `seed`) that are written into the analysis script.
+#'   `burnin_bf`, `prior`, `seed`, `step_zero`, `step_samples`, `step_min`, `step_burnin`) that are written into the analysis script.
 #' @param analysis `TRUE` (default) adds the data files and `analysis_multinomineq.R` to the archive, as the app does: run the
 #'   script in the folder with the files and you get `results.csv`, `posterior.csv` and `results.html`. `FALSE` writes only the
 #'   model files (A, b, map).

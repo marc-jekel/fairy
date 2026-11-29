@@ -20,15 +20,17 @@ dat  <- data.frame(probability = paste0("p", 1:18), n = rep(n, each = 6), freque
 
 settings <- list(bf_samples = 1e6, seed = 2026)
 fmt_p  <- function(x) ifelse(is.na(x), "not computed", ifelse(x < 0.001, "<0.001", formatC(x, digits = 2, format = "fg")))
-fmt_bf <- function(x) ifelse(is.na(x), "not computed", ifelse(x < 1 / settings$bf_samples, paste0("<", formatC(1 / settings$bf_samples, digits = 1, format = "e")),
-                      ifelse(x < 1e-3, formatC(x, digits = 2, format = "e"), formatC(x, digits = 3, format = "fg"))))
+num <- function(x) trimws(ifelse(x < 1e-3, formatC(x, digits = 2, format = "e"), formatC(x, digits = 3, format = "fg")))
+up  <- function(x) { step <- 10^(floor(log10(x)) - 1); num(ceiling(x / step) * step) }                 # rounded up: stays an upper limit
+# an estimate of 0 means that no sample fell inside the model: then the upper end of multinomineq's interval is shown
+fmt_bf <- function(r) mapply(function(x, u) if (is.na(x)) "not computed" else if (x > 0) num(x) else if (is.finite(u) && u > 0) paste0("< ", up(u)) else "not resolved", r$BF, r$upper)
 
 fit <- function(h) {
   for (seed in settings$seed + 0:4) {                # the posterior sampler sometimes cannot start: then try another seed
     r <- fairy_analyze_multinomineq(list(model = h), data = dat, n_p = 18, settings = modifyList(settings, list(seed = seed)))$results
     if (is.finite(r$ppp)) break
   }
-  c(Bp = r$ppp, BF = r$bf_0u)
+  c(Bp = r$ppp, BF = r$bf_0u, upper = r$bf_0u_ci95)                  # upper: upper end of multinomineq's interval
 }
 
 # one lab at a time (6 probabilities), for the Bayes factor of the joint model
@@ -38,23 +40,25 @@ fit_lab <- function(h, k) {
     r <- fairy_analyze_multinomineq(list(model = h), data = d, n_p = 6, settings = modifyList(settings, list(seed = seed)))$results
     if (is.finite(r$ppp)) break
   }
-  c(Bp = r$ppp, BF = r$bf_0u)
+  c(Bp = r$ppp, BF = r$bf_0u, upper = r$bf_0u_ci95)
 }
 
 rows <- list()
 for (nm in c("M4", "M9", "M10")) for (type in c("identical", "joint", "substitutable")) {
   message(nm, " ", type); t0 <- Sys.time()
-  out <- c(Bp = NA_real_, BF = NA_real_)
+  out <- c(Bp = NA_real_, BF = NA_real_, upper = NA_real_)
   if (type == "identical") out <- fit(fairy_replicate(m[[nm]], 3, "identical"))
   else if (type == "joint") {
-    out["BF"] <- prod(vapply(1:3, function(k) fit_lab(m[[nm]], k)[["BF"]], numeric(1)))   # independent labs: the Bayes factors multiply
+    labs <- vapply(1:3, function(k) fit_lab(m[[nm]], k), numeric(3))
+    out["BF"] <- prod(labs["BF", ])                                                        # independent labs: the Bayes factors multiply
+    out["upper"] <- prod(ifelse(labs["BF", ] > 0, labs["BF", ], labs["upper", ]))          # if a lab has no sample inside: its upper limit
     if (compute_direct) out["Bp"] <- fit(fairy_replicate(m[[nm]], 3, "joint"))[["Bp"]]
   } else if (compute_direct) out <- fit(fairy_replicate(m[[nm]], 3, "substitutable"))
   message("   ", round(as.numeric(difftime(Sys.time(), t0, units = "secs"))), " s")
   rows[[length(rows) + 1]] <- c(model = sub("M", "Model ", nm), type = type, setNames(out, c("Bp", "BF")))
 }
-res <- do.call(rbind, lapply(rows, function(r) data.frame(model = r[[1]], type = r[[2]], Bp = as.numeric(r[[3]]), BF = as.numeric(r[[4]]))))
+res <- do.call(rbind, lapply(rows, function(r) data.frame(model = r[[1]], type = r[[2]], Bp = as.numeric(r[[3]]), BF = as.numeric(r[[4]]), upper = as.numeric(r[[5]]))))
 print(res)
-tab <- data.frame(Model = res$model, `Replication type` = res$type, Bp = fmt_p(res$Bp), BF = fmt_bf(res$BF), check.names = FALSE)
+tab <- data.frame(Model = res$model, `Replication type` = res$type, Bp = fmt_p(res$Bp), BF = fmt_bf(res), check.names = FALSE)
 table_pdf(tab, "Tbl_E6_Replication.pdf", "Order-constrained inference for the replication models (all three data sets jointly)", row_names = FALSE, cex = 0.7,
-          note = "Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Joint: BF = product of the three labs.\nnot computed: needs the 18-dimensional model (see compute_direct in the script). Frequentist p (Fp): QTest.")
+          note = "Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Joint: BF = product of the three labs.\n< : no sample fell inside the model; shown is the upper end of the interval that multinomineq reports (joint: product over the labs).\nnot computed: needs the 18-dimensional model (see compute_direct in the script). Frequentist p (Fp): QTest.")

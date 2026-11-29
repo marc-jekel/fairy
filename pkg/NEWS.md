@@ -1,3 +1,8 @@
+# fairy 0.7.2
+
+* New settings of the multinomineq analysis: with `step_zero = TRUE`, a model that no sample reaches (Bayes factor exactly 0) is
+  computed with the stepwise method of multinomineq; `step_samples`, `step_min` and `step_burnin` set it. The default is unchanged.
+
 # fairy 0.7.1
 
 * `fairy_analyze_multinomineq()` now also works inside RStudio. Before, it stopped with "No A_*.csv files found" when a script from another folder was open in the editor.

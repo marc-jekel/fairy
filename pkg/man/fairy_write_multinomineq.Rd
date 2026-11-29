@@ -44,7 +44,7 @@ matched to the models by their number of rows. The numbers belong to the probabi
 \code{order} changes.}
 
 \item{settings}{A list of the arguments of \code{\link[=fairy_multinomineq_script]{fairy_multinomineq_script()}} (\code{posterior_samples}, \code{bf_samples}, \code{burnin_post},
-\code{burnin_bf}, \code{prior}, \code{seed}) that are written into the analysis script.}
+\code{burnin_bf}, \code{prior}, \code{seed}, \code{step_zero}, \code{step_samples}, \code{step_min}, \code{step_burnin}) that are written into the analysis script.}
 
 \item{analysis}{\code{TRUE} (default) adds the data files and \code{analysis_multinomineq.R} to the archive, as the app does: run the
 script in the folder with the files and you get \code{results.csv}, \code{posterior.csv} and \code{results.html}. \code{FALSE} writes only the

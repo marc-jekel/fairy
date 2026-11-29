@@ -31,7 +31,7 @@ matched to the models by their number of rows. The numbers belong to the probabi
 \item{n_p}{Integer. Number of probabilities; only needed for model strings.}
 
 \item{settings}{A list of the arguments of \code{\link[=fairy_multinomineq_script]{fairy_multinomineq_script()}} (\code{posterior_samples}, \code{bf_samples}, \code{burnin_post},
-\code{burnin_bf}, \code{prior}, \code{seed}) that are written into the analysis script.}
+\code{burnin_bf}, \code{prior}, \code{seed}, \code{step_zero}, \code{step_samples}, \code{step_min}, \code{step_burnin}) that are written into the analysis script.}
 
 \item{dir}{Folder for the files and the results. Default: a new temporary folder.}
 

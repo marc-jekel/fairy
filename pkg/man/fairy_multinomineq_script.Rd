@@ -10,7 +10,11 @@ fairy_multinomineq_script(
   burnin_post = 10,
   burnin_bf = 5,
   prior = c(1, 1),
-  seed = 1234
+  seed = 1234,
+  step_zero = FALSE,
+  step_samples = NULL,
+  step_min = 100,
+  step_burnin = NULL
 )
 }
 \arguments{
@@ -25,13 +29,20 @@ fairy_multinomineq_script(
 Default \code{c(1, 1)}, the uniform prior.}
 
 \item{seed}{Seed that makes a run repeatable. Default \code{1234}.}
+
+\item{step_zero}{A Bayes factor of exactly 0 means that no sample fell inside the model. With \code{TRUE} the script then
+computes it with the stepwise method of multinomineq (as it always does when there is no number at all). This takes
+longer, for data far from the model very long. Default \code{FALSE}; the result then comes with the interval of multinomineq.}
+
+\item{step_samples, step_min, step_burnin}{Settings of the stepwise method: samples per step (default: \code{bf_samples}),
+samples that have to fall inside in every step (\code{100}) and burn-in (default: \code{burnin_bf}).}
 }
 \value{
 One character string with the script.
 }
 \description{
 The R script that is shipped inside the multinomineq archive of
-\code{\link[=fairy_write_multinomineq]{fairy_write_multinomineq()}} (the same text as in the Shiny app). It reads the
+\code{\link[=fairy_write_multinomineq]{fairy_write_multinomineq()}} (the text of the Shiny app, with the switch \code{step_zero} in addition). It reads the
 files next to it (\verb{A_<model>.csv}, \verb{b_<model>.csv}, optional \verb{map_<model>.csv}
 and the data files), runs the analysis of every model with the \code{multinomineq}
 package (Heck & Davis-Stober, 2019) and writes \code{results.csv} (Bayes factors),
