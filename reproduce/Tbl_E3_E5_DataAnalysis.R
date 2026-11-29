@@ -3,7 +3,7 @@
 # Bayesian p-values (Bp) and Bayes factors (BF, against the unconstrained model) come from the R package multinomineq,
 # run through fairy_analyze_multinomineq(). Frequentist p-values (Fp) are computed by the software QTest and are not part of this script.
 # Needs the R packages fairy (0.7.2 or newer), multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 3 minutes)
+# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 4 minutes)
 #       Rscript Tbl_E3_E5_DataAnalysis.R slow   (also three more very small Bayes factors; about 25 minutes)
 source("_models.R"); source("_table_pdf.R")
 
@@ -19,6 +19,8 @@ settings <- list(bf_samples = 1e6, seed = 2026)     # more samples = more precis
 compute_slow <- (exists("slow") && isTRUE(slow)) || "slow" %in% commandArgs(TRUE)
 stepwise_cells <- list("Mike's data" = c("M3", "M7", "M8"), "Meichai's data" = "M8")                   # about 3 minutes together
 if (compute_slow) { stepwise_cells[["Mike's data"]] <- c(stepwise_cells[["Mike's data"]], "M4"); stepwise_cells[["Marc's data"]] <- c("M2", "M7") }
+# Model 8 is tiny, and with Marc's data not one sample falls inside: 100 million samples give a much tighter upper limit
+more_samples <- list("Marc's data" = c(M8 = 1e8))
 stepwise <- list(step_zero = TRUE, step_samples = 1e5, step_min = 200, step_burnin = 20)             # settings of the stepwise method
 
 analyse <- function(dat, who) {
@@ -26,6 +28,7 @@ analyse <- function(dat, who) {
   res <- lapply(names(m), function(nm) {
     use <- if (nm %in% stepwise_cells[[who]]) c(settings, stepwise) else settings
     if (length(use) > length(settings)) message(who, ", ", nm, ": stepwise")
+    if (nm %in% names(more_samples[[who]])) { use$bf_samples <- more_samples[[who]][[nm]]; message(who, ", ", nm, ": more samples") }
     for (seed in settings$seed + 0:19) {     # the posterior sampler sometimes breaks down (most often for Model 6, exact equalities): then try another seed
       r <- fairy_analyze_multinomineq(setNames(list(m[[nm]]), nm), data = dat, n_p = 6,
                                       settings = modifyList(use, list(seed = seed)))$results
