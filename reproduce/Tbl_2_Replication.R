@@ -7,7 +7,7 @@ source("_models.R"); source("_table_pdf.R")
 list_all_vertices_model_10 <- FALSE   # Model 10 (the mixture of Models 4 and 9) is always in the table. Its substitutable version (18 dimensions,
                                       # 4,032 constraints; the paper reports 46,740 extreme cases) is too large for a quick run: listing the extreme cases
                                       # is very slow and the Bayes-factor bound is a long random walk, so these two cells read "not computed".
-                                      # TRUE computes them too (may not finish; the values are in Table 2 of the paper).
+                                      # TRUE computes them too (the values are in Table 2 of the paper).
 
 
 # ===== PART 1: the fairy. This is all that is needed to get the numbers. =====
