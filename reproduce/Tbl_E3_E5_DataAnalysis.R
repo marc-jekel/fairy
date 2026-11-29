@@ -3,7 +3,8 @@
 # Bayesian p-values (Bp) and Bayes factors (BF, against the unconstrained model) come from the R package multinomineq,
 # run through fairy_analyze_multinomineq(). Frequentist p-values (Fp) are computed by the software QTest and are not part of this script.
 # Needs the R packages fairy (0.7.2 or newer), multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 3 minutes, with compute_slow about half an hour more)
+# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 3 minutes)
+#       Rscript Tbl_E3_E5_DataAnalysis.R slow   (also three more very small Bayes factors; about 25 minutes)
 source("_models.R"); source("_table_pdf.R")
 
 
@@ -14,7 +15,8 @@ settings <- list(bf_samples = 1e6, seed = 2026)     # more samples = more precis
 
 # Some Bayes factors are so small that not one sample falls inside the model: the plain estimate is 0. multinomineq can then
 # compute them stepwise (one constraint after the other). This takes longer, so it is switched on for the cells where it finishes:
-compute_slow <- FALSE     # TRUE: also three cells that take about 5 to 15 minutes each
+# slow version: also three cells, together about 20 minutes more (add "slow" to the command, or in R: slow <- TRUE)
+compute_slow <- (exists("slow") && isTRUE(slow)) || "slow" %in% commandArgs(TRUE)
 stepwise_cells <- list("Mike's data" = c("M3", "M7", "M8"), "Meichai's data" = "M8")                   # about 3 minutes together
 if (compute_slow) { stepwise_cells[["Mike's data"]] <- c(stepwise_cells[["Mike's data"]], "M4"); stepwise_cells[["Marc's data"]] <- c("M2", "M7") }
 stepwise <- list(step_zero = TRUE, step_samples = 1e5, step_min = 200, step_burnin = 20)             # settings of the stepwise method
