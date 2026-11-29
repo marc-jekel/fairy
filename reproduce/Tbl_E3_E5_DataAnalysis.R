@@ -52,10 +52,11 @@ fmt_bf <- function(r) mapply(function(x, u, s) if (x > 0) paste0(num(x), if (s) 
 tab <- do.call(cbind, lapply(names(res), function(d) {
   out <- cbind(fmt_p(res[[d]]$Bp), fmt_bf(res[[d]])); colnames(out) <- paste(d, c("Bp", "BF")); out }))
 rownames(tab) <- sub("M", "Model ", names(m))
-note <- paste("Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Frequentist p-values (Fp) come from QTest and are not shown.",
+note <- paste(c("Bp: Bayesian p-value; BF: Bayes factor against the unconstrained model. Frequentist p-values (Fp) come from QTest and are not shown.",
               "* No sample fell inside the model: computed with the stepwise method of multinomineq (an estimate; it can be off by some tens of percent).",
               "< : no sample fell inside the model; shown is the upper end of the interval that multinomineq reports.",
-              "Model 6 has an exact equality, which multinomineq approximates (a thin slab around it): its values are estimates.", sep = "\n")
+              if (!compute_slow) "Stepwise estimates for three of the < cells of Table E3: Rscript Tbl_E3_E5_DataAnalysis.R slow",
+              "Model 6 has an exact equality, which multinomineq approximates (a thin slab around it): its values are estimates."), collapse = "\n")
 e5 <- grepl("^Meichai", colnames(tab))                  # Table E3: Mike's data and Marc's replication; Table E5: Meichai's data
 table_pdf(tab[, !e5], "Tbl_E3_DataAnalysis.pdf", "Table E3: Mike's data and Marc's replication (Bayesian p and Bayes factor)", cex = 0.6, note = note)
 table_pdf(tab[, e5], "Tbl_E5_DataAnalysis.pdf", "Table E5: Meichai's data (Bayesian p and Bayes factor)", cex = 0.6, note = note)

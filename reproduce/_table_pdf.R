@@ -27,7 +27,8 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
   tt <- max(if (is.null(title)) 0 else strwidth(title, units = "inches", cex = cex * 1.15, font = 2),
             if (is.null(note)) 0 else strwidth(note, units = "inches", cex = cex * 0.85))
   dev.off()
-  h <- 0.27; tw <- sum(w); th <- (nr + 1) * h + (if (is.null(title)) 0 else 0.45) + (if (is.null(note)) 0 else 0.4) + 0.3
+  more <- if (is.null(note)) 0 else max(0, length(strsplit(note, "\n", fixed = TRUE)[[1]]) - 3)      # note lines beyond three
+  h <- 0.27; tw <- sum(w); th <- (nr + 1) * h + (if (is.null(title)) 0 else 0.45) + (if (is.null(note)) 0 else 0.4 + 0.14 * more) + 0.3
   pw <- max(tw, tt) + 0.4
   pdf_device(file, width = pw, height = th)
   on.exit(dev.off())
@@ -43,6 +44,6 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
     for (j in seq_len(nc)) text(xs[j] + w[j] / 2, yc, x[i, j], cex = cex)
   }
   yb <- y0 + h * (nr + 1); segments(0.2, yb, tw + 0.2, yb)
-  if (!is.null(note)) text(0.2, yb + 0.22, note, adj = c(0, 0.5), cex = cex * 0.85)
+  if (!is.null(note)) text(0.2, yb + 0.22 + 0.07 * more, note, adj = c(0, 0.5), cex = cex * 0.85)
   message("written: ", file)
 }
