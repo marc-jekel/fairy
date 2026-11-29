@@ -3,7 +3,7 @@
 # Bayesian p-values (Bp) and Bayes factors (BF, against the unconstrained model) come from multinomineq via fairy_analyze_multinomineq().
 # Frequentist p-values (Fp) are computed by QTest and are not part of this script.
 # Needs the R packages fairy, multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Tbl_E6_Replication.R   (writes Tbl_E6_Replication.pdf; a few minutes)
+# Run:  Rscript Tbl_E6_Replication.R   (writes Tbl_E6_Replication.pdf; about 2 minutes)
 # What is computed here and what is not:
 #  * identical: fitted directly (6 free probabilities).
 #  * joint: every lab has its own probabilities, so the labs are independent and the Bayes factor is the product of the three per-lab Bayes factors.
@@ -12,6 +12,9 @@
 #    unless compute_direct <- TRUE. TRUE fits the joint and substitutable models directly in 18 dimensions (expect many hours, and the
 #    Bayes-factor estimate may fail for the largest models).
 compute_direct <- FALSE
+# Model 9, joint: with Meichai's data not one sample falls inside the model, so only an upper limit can be given. With more samples
+# the limit gets tighter (here 100 million for that lab; takes a few minutes):
+more_samples <- list(M9 = 1e8)
 source("_models.R"); source("_table_pdf.R")
 
 labs <- list(c(60, 64, 68, 60, 50, 38) , c(150, 160, 170, 150, 125, 95), c(44, 40, 36, 50, 60, 70))
@@ -34,10 +37,10 @@ fit <- function(h) {
 }
 
 # one lab at a time (6 probabilities), for the Bayes factor of the joint model
-fit_lab <- function(h, k) {
+fit_lab <- function(h, k, samples = settings$bf_samples) {
   d <- dat[(6 * (k - 1) + 1):(6 * k), ]; d$probability <- paste0("p", 1:6)
   for (seed in settings$seed + 0:4) {
-    r <- fairy_analyze_multinomineq(list(model = h), data = d, n_p = 6, settings = modifyList(settings, list(seed = seed)))$results
+    r <- fairy_analyze_multinomineq(list(model = h), data = d, n_p = 6, settings = modifyList(settings, list(seed = seed, bf_samples = samples)))$results
     if (is.finite(r$ppp)) break
   }
   c(Bp = r$ppp, BF = r$bf_0u, upper = r$bf_0u_ci95)
@@ -50,6 +53,7 @@ for (nm in c("M4", "M9", "M10")) for (type in c("identical", "joint", "substitut
   if (type == "identical") out <- fit(fairy_replicate(m[[nm]], 3, "identical"))
   else if (type == "joint") {
     labs <- vapply(1:3, function(k) fit_lab(m[[nm]], k), numeric(3))
+    if (!is.null(more_samples[[nm]])) for (k in which(labs["BF", ] == 0)) labs[, k] <- fit_lab(m[[nm]], k, more_samples[[nm]])
     out["BF"] <- prod(labs["BF", ])                                                        # independent labs: the Bayes factors multiply
     out["upper"] <- prod(ifelse(labs["BF", ] > 0, labs["BF", ], labs["upper", ]))          # if a lab has no sample inside: its upper limit
     if (compute_direct) out["Bp"] <- fit(fairy_replicate(m[[nm]], 3, "joint"))[["Bp"]]
