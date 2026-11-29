@@ -26,10 +26,10 @@ as_expr <- function(s) {
 }
 h_pdf <- function(tab, file, title) {
   ex <- lapply(tab$Constraint, as_expr); n <- length(ex); cex <- 0.95
-  grDevices::cairo_pdf(file, width = 6, height = 4); op <- par(family = "serif")
+  pdf_device(file, width = 6, height = 4); op <- par(family = "serif")
   w <- max(vapply(ex, function(e) strwidth(e, units = "inches", cex = cex), 0)) + 0.6; dev.off()
   hh <- 0.3; W <- max(w, 3.2); H <- n * hh + 0.9
-  grDevices::cairo_pdf(file, width = W, height = H); on.exit(dev.off())
+  pdf_device(file, width = W, height = H); on.exit(dev.off())
   par(mar = c(0, 0, 0, 0), family = "serif"); plot.new(); plot.window(xlim = c(0, W), ylim = c(H, 0))
   text(0.2, 0.3, title, adj = c(0, 0.5), font = 2, cex = 1.0)
   for (i in seq_len(n)) {

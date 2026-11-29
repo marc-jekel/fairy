@@ -1165,6 +1165,9 @@ mn_write_data <- function(info, data = NULL) {
   out
 }
 
+# switches off the RStudio step "work in the folder of this script" in the text of the analysis script
+mn_stay_here <- function(src) sub('requireNamespace("rstudioapi", quietly = TRUE) &&', "FALSE &&", src, fixed = TRUE)
+
 #' Run the multinomineq analysis of a set of models
 #'
 #' Writes the same files as [fairy_write_multinomineq()] into a folder, runs the analysis script there and
@@ -1191,7 +1194,10 @@ fairy_analyze_multinomineq <- function(models, data = NULL, n_p = NULL, settings
   dir <- normalizePath(dir)
   mn_write_files(models, n_p, dir, approx_tol, reduce, order, data, settings, analysis = TRUE)
   owd <- setwd(dir); on.exit(setwd(owd), add = TRUE)
-  utils::capture.output(suppressMessages(source("analysis_multinomineq.R", local = new.env(), echo = FALSE)))
+  # The script of the download switches, in RStudio, to the folder of the file that is open in the editor.
+  # Here the files are in `dir`, so that step is switched off for this run (the file in `dir` stays as it is).
+  src <- mn_stay_here(readLines("analysis_multinomineq.R", warn = FALSE))
+  utils::capture.output(suppressMessages(source(exprs = parse(text = src, keep.source = FALSE), local = new.env(), echo = FALSE)))
   rd <- function(f) if (file.exists(f)) utils::read.csv(f, check.names = FALSE) else NULL
   list(results = rd("results.csv"), posterior = rd("posterior.csv"), dir = dir,
        report = if (file.exists("results.html")) file.path(dir, "results.html") else NA_character_)

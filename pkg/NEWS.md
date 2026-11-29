@@ -1,3 +1,7 @@
+# fairy 0.7.1
+
+* `fairy_analyze_multinomineq()` now also works inside RStudio. Before, it stopped with "No A_*.csv files found" when a script from another folder was open in the editor.
+
 # fairy 0.7.0
 
 * Replication works as in the app, without item lists. New: `fairy_replicate_items()` (every probability has its own number of

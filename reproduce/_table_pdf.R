@@ -1,3 +1,18 @@
+# The PDF and PNG files are drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
+has_cairo <- function() {
+  before <- grDevices::dev.cur(); f <- tempfile(fileext = ".pdf"); on.exit(unlink(f))
+  suppressWarnings(try(grDevices::cairo_pdf(f), silent = TRUE))
+  opened <- grDevices::dev.cur() != before
+  if (opened) grDevices::dev.off()
+  unname(opened)
+}
+# for quartz: a serif font of macOS that also has the arrow and the heart of the probability names
+quartz_serif <- function() grDevices::quartzFonts(serif = grDevices::quartzFont(paste0("STIXGeneral-", c("Regular", "Bold", "Italic", "BoldItalic"))))
+pdf_device <- function(file, width, height, ...) {
+  if (has_cairo()) return(grDevices::cairo_pdf(file, width = width, height = height, ...))
+  quartz_serif(); grDevices::quartz(type = "pdf", file = file, width = width, height = height)
+}
+
 # Draws a table (a character matrix or data frame) as a PDF page, so that it can be opened and looked at directly.
 table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note = NULL, header_expr = NULL, pad = 0.18) {
   # header_expr: optional list of plotmath expressions (one per column, NULL = use the column name), e.g. for P with sub- and superscripts
@@ -6,7 +21,7 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
   nr <- nrow(x); nc <- ncol(x)
   cn <- colnames(x); if (is.null(cn)) cn <- rep("", nc)
   # column widths from the widest entry (in inches)
-  grDevices::cairo_pdf(file, width = 6, height = 4)       # only for measuring
+  pdf_device(file, width = 6, height = 4)                   # only for measuring
   op <- par(family = "serif"); w <- sapply(seq_len(nc), function(j) max(strwidth(c(cn[j], x[, j]), units = "inches", cex = cex))) + pad
   # the page is at least as wide as the title and the note
   tt <- max(if (is.null(title)) 0 else strwidth(title, units = "inches", cex = cex * 1.15, font = 2),
@@ -14,7 +29,7 @@ table_pdf <- function(x, file, title = NULL, row_names = TRUE, cex = 0.8, note =
   dev.off()
   h <- 0.27; tw <- sum(w); th <- (nr + 1) * h + (if (is.null(title)) 0 else 0.45) + (if (is.null(note)) 0 else 0.4) + 0.3
   pw <- max(tw, tt) + 0.4
-  grDevices::cairo_pdf(file, width = pw, height = th)
+  pdf_device(file, width = pw, height = th)
   on.exit(dev.off())
   par(mar = c(0, 0, 0, 0), family = "serif"); plot.new()
   plot.window(xlim = c(0, pw), ylim = c(th, 0))

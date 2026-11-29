@@ -44,6 +44,24 @@ draw <- function() {
   }
 }
 
-grDevices::cairo_pdf("Figure_2_Hrep_Model4.pdf", width = 5, height = 2.8); draw(); dev.off()
-grDevices::png("Figure_2_Hrep_Model4.png", width = 1500, height = 840, res = 300, type = "cairo"); draw(); dev.off()
+# The PDF and PNG files are drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
+has_cairo <- function() {
+  before <- grDevices::dev.cur(); f <- tempfile(fileext = ".pdf"); on.exit(unlink(f))
+  suppressWarnings(try(grDevices::cairo_pdf(f), silent = TRUE))
+  opened <- grDevices::dev.cur() != before
+  if (opened) grDevices::dev.off()
+  unname(opened)
+}
+# for quartz: a serif font of macOS that also has the arrow and the heart of the probability names
+quartz_serif <- function() grDevices::quartzFonts(serif = grDevices::quartzFont(paste0("STIXGeneral-", c("Regular", "Bold", "Italic", "BoldItalic"))))
+pdf_device <- function(file, width, height, ...) {
+  if (has_cairo()) return(grDevices::cairo_pdf(file, width = width, height = height, ...))
+  quartz_serif(); grDevices::quartz(type = "pdf", file = file, width = width, height = height)
+}
+png_device <- function(file, width, height, res) {
+  cairo <- has_cairo(); if (!cairo) quartz_serif()
+  grDevices::png(file, width = width, height = height, res = res, type = if (cairo) "cairo" else "quartz")
+}
+pdf_device("Figure_2_Hrep_Model4.pdf", width = 5, height = 2.8); draw(); dev.off()
+png_device("Figure_2_Hrep_Model4.png", width = 1500, height = 840, res = 300); draw(); dev.off()
 message("written: Figure_2_Hrep_Model4.pdf / .png")

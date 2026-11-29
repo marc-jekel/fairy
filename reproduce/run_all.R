@@ -36,12 +36,13 @@ cat("\nEnvironment written to sessionInfo.txt\n")
 if (!requireNamespace("qpdf", quietly = TRUE)) {
   message("Reproduction_report.pdf skipped: install.packages(\"qpdf\") to get it.")
 } else {
+  source("_table_pdf.R")                                                       # for pdf_device()
   text_pages <- function(file, title, lines, per_page = 56, width = 100) {      # text as PDF pages (monospace)
     lines <- unlist(lapply(lines, function(l) if (nchar(l) <= width) l else substring(l, seq(1, nchar(l), width), pmin(seq(width, nchar(l) + width - 1, width), nchar(l)))))
     pages <- split(lines, ceiling(seq_along(lines) / per_page)); if (!length(pages)) pages <- list("")
-    grDevices::cairo_pdf(file, width = 8.27, height = 11.69, onefile = TRUE, family = "mono"); on.exit(grDevices::dev.off())
+    pdf_device(file, width = 8.27, height = 11.69, onefile = TRUE, family = "mono"); on.exit(grDevices::dev.off())
     for (k in seq_along(pages)) {
-      par(mar = c(0, 0, 0, 0)); plot.new(); plot.window(xlim = c(0, 1), ylim = c(1, 0))
+      par(mar = c(0, 0, 0, 0), family = "mono"); plot.new(); plot.window(xlim = c(0, 1), ylim = c(1, 0))
       text(0.05, 0.03, if (k == 1) title else paste(title, "(continued)"), adj = c(0, 0.5), font = 2, cex = 0.95)
       text(0.05, 0.06 + (seq_along(pages[[k]]) - 1) * 0.0165, pages[[k]], adj = c(0, 0.5), cex = 0.62)
     }
