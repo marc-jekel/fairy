@@ -3,8 +3,8 @@
 # Bayesian p-values (Bp) and Bayes factors (BF, against the unconstrained model) come from the R package multinomineq,
 # run through fairy_analyze_multinomineq(). Frequentist p-values (Fp) are computed by the software QTest and are not part of this script.
 # Needs the R packages fairy (0.7.2 or newer), multinomineq and coda; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; about 4 minutes)
-#       Rscript Tbl_E3_E5_DataAnalysis.R slow   (also three more very small Bayes factors; about 25 minutes)
+# Run:  Rscript Tbl_E3_E5_DataAnalysis.R   (writes Tbl_E3_DataAnalysis.pdf and Tbl_E5_DataAnalysis.pdf; 4 to 7 minutes)
+#       Rscript Tbl_E3_E5_DataAnalysis.R slow   (also three more very small Bayes factors; 25 to 45 minutes)
 source("_models.R"); source("_table_pdf.R")
 
 

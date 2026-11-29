@@ -1,7 +1,7 @@
 # Reproduces Figure 2 of the paper: the fairy's minimal description (H-representation) of Model 4.
 #
 # Needs the R package fairy (https://anonymous.4open.science/r/fairy-B0F2/, folder pkg).
-# Run:  Rscript Figure_2_Hrep_Model4.R      (writes Figure_2_Hrep_Model4.pdf and .png next to the script)
+# Run:  Rscript Figure_2_Hrep_Model4.R      (writes Figure_2_Hrep_Model4.pdf next to the script)
 
 library(fairy)
 
@@ -44,7 +44,7 @@ draw <- function() {
   }
 }
 
-# The PDF and PNG files are drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
+# The PDF is drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
 has_cairo <- function() {
   before <- grDevices::dev.cur(); f <- tempfile(fileext = ".pdf"); on.exit(unlink(f))
   suppressWarnings(try(grDevices::cairo_pdf(f), silent = TRUE))
@@ -58,10 +58,5 @@ pdf_device <- function(file, width, height, ...) {
   if (has_cairo()) return(grDevices::cairo_pdf(file, width = width, height = height, ...))
   quartz_serif(); grDevices::quartz(type = "pdf", file = file, width = width, height = height)
 }
-png_device <- function(file, width, height, res) {
-  cairo <- has_cairo(); if (!cairo) quartz_serif()
-  grDevices::png(file, width = width, height = height, res = res, type = if (cairo) "cairo" else "quartz")
-}
 pdf_device("Figure_2_Hrep_Model4.pdf", width = 5, height = 2.8); draw(); dev.off()
-png_device("Figure_2_Hrep_Model4.png", width = 1500, height = 840, res = 300); draw(); dev.off()
-message("written: Figure_2_Hrep_Model4.pdf / .png")
+message("written: Figure_2_Hrep_Model4.pdf")

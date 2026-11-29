@@ -1,6 +1,6 @@
 # Reproduces Figure 5 of the paper: two rectangles (Models I and II), their overlap (Model III) and a line segment (Model IV).
 # Needs the R package fairy; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript Figure_5_Polytopes.R   (writes Figure_5_Polytopes.pdf / .png)
+# Run:  Rscript Figure_5_Polytopes.R   (writes Figure_5_Polytopes.pdf)
 library(fairy)
 
 # ===== PART 1: the fairy. This is all that is needed to get the numbers. =====
@@ -30,7 +30,7 @@ draw <- function() {
   points(rbind(v$I, v$II, v$IV), pch = 19, cex = 1.3)
   points(v$III, pch = 21, bg = "grey60", cex = 1.3)
 }
-# The PDF and PNG files are drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
+# The PDF is drawn with cairo. On a Mac without XQuartz, cairo cannot be loaded; then the Mac's own graphics (quartz) is used.
 has_cairo <- function() {
   before <- grDevices::dev.cur(); f <- tempfile(fileext = ".pdf"); on.exit(unlink(f))
   suppressWarnings(try(grDevices::cairo_pdf(f), silent = TRUE))
@@ -44,10 +44,5 @@ pdf_device <- function(file, width, height, ...) {
   if (has_cairo()) return(grDevices::cairo_pdf(file, width = width, height = height, ...))
   quartz_serif(); grDevices::quartz(type = "pdf", file = file, width = width, height = height)
 }
-png_device <- function(file, width, height, res) {
-  cairo <- has_cairo(); if (!cairo) quartz_serif()
-  grDevices::png(file, width = width, height = height, res = res, type = if (cairo) "cairo" else "quartz")
-}
 pdf_device("Figure_5_Polytopes.pdf", width = 4, height = 4); draw(); dev.off()
-png_device("Figure_5_Polytopes.png", width = 1200, height = 1200, res = 300); draw(); dev.off()
-message("written: Figure_5_Polytopes.pdf / .png")
+message("written: Figure_5_Polytopes.pdf")

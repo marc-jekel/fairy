@@ -1,7 +1,7 @@
 # Reproduces every figure and table of the paper and of the online supplement that the fairy produces: one command, all scripts in turn.
 # Needs the R package fairy; see https://modeling-for-everyone.eu/posts/fairy/#reproduce
-# Run:  Rscript run_all.R          (fast version: all scripts; about six minutes)
-#       Rscript run_all.R slow     (slow version: also three more very small Bayes factors of Table E3; about 30 minutes)
+# Run:  Rscript run_all.R          (fast version: all scripts; 6 to 12 minutes, depending on the computer)
+#       Rscript run_all.R slow     (slow version: also three more very small Bayes factors of Table E3; 30 to 50 minutes)
 #                                  in R or RStudio:  slow <- TRUE; source("run_all.R")
 #       Rscript run_all.R quick    (skips the slow data analysis of Tables E3 and E5)
 # A few cells read "not computed" or show an upper limit. The very large models (18 dimensions) are not part of either version;
@@ -15,7 +15,7 @@ scripts <- c("Figure_2_Hrep_Model4.R", "Figure_3_4_Vrep.R", "Figure_5_Polytopes.
              "Figure_D01-D20_Hrep_Vrep_Models.R", "Tbl_E2_E4_Data.R", "Tbl_E3_E5_DataAnalysis.R", "Tbl_E6_Replication.R", "Tbl_F1_HSM.R", "Tbl_F2_HSM.R", "Tbl_F3_HSM.R", "Tbl_F4_HSM.R")
 if ("quick" %in% commandArgs(TRUE)) scripts <- setdiff(scripts, "Tbl_E3_E5_DataAnalysis.R")
 slow <- (exists("slow") && isTRUE(slow)) || "slow" %in% commandArgs(TRUE)
-cat(if (slow) "Slow version (about 30 minutes)\n" else "Fast version (about 6 minutes); slow version: Rscript run_all.R slow\n")
+cat(if (slow) "Slow version (30 to 50 minutes)\n" else "Fast version (6 to 12 minutes); slow version: Rscript run_all.R slow\n")
 rscript <- file.path(R.home("bin"), "Rscript")
 before  <- list.files(pattern = "\\.pdf$")
 logs <- file.path(tempdir(), paste0(sub("\\.R$", "", scripts), ".txt"))     # what every script prints to the console
