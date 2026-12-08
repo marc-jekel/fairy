@@ -62,7 +62,7 @@ library(fairy)
 
 fairy_constraints("p1 > p2 > p3")   # H-representation as readable constraints
 fairy_words("p1 > p2 > p3")         # extreme cases (V-representation), in words
-fairy_max_bf("p1 > p2 > p3")        # parsimony: largest possible Bayes factor (6)
+fairy_max_bf("p1 > p2 > p3", method = "exact")   # parsimony: largest possible Bayes factor (6)
 ```
 
 It also builds intersections, mixtures, and replication models (identical, joint,

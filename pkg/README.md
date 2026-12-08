@@ -76,7 +76,7 @@ fairy_constraints("p1 > p2 > p3")     # "- p1 + p2 <= 0" "- p2 + p3 <= 0" "p1 <=
 fairy_words("p1 > p2 > p3")           # extreme cases, in words
 fairy_h_table("p1 > p2 > p3", n_p = 3)   # constraints as a table (each row: one constraint, all must hold)
 fairy_v_table("p1 > p2 > p3", n_p = 3)   # extreme cases as a table (each row: one vertex; the model is all mixtures of them)
-fairy_max_bf("p1 > p2 > p3")          # 6 = 1 / volume
+fairy_max_bf("p1 > p2 > p3", method = "exact")   # 6 = 1 / volume (the default method estimates it)
 fairy_info("p1 > p2 > p3")            # dimension, vertices, constraints, volume, max. BF
 ```
 
