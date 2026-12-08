@@ -13,7 +13,7 @@ used with tools like [QTest](https://regenwetterlab.web.illinois.edu/qtest/) and
 **Article:** Jekel, M., Regenwetter, M., Chen, M., & Line, E. N. (in press).
 "Wait, what are you saying, exactly?" A theoretical framework for codifying and
 evaluating verbal hypotheses about proportions. *Psychological Review.*
-The accepted manuscript and its Online Supplement are in the folder [`paper/`](paper).
+The Online Supplement of the accepted article is in the folder [`paper/`](paper).
 The joke-cringeyness example used throughout the app's tutorial is the article's
 running example.
 
@@ -97,7 +97,7 @@ shiny::runApp("app.R")
   reproduced from the paper.
 - `fairy.Rproj` — RStudio project file (not tracked in git — generate your
   own via RStudio's *New Project > Existing Directory* if you want one).
-- `paper/` — the accepted manuscript and its Online Supplement.
+- `paper/` — the Online Supplement of the accepted article.
 - `reproduce/` — the R scripts that rebuild the figures and tables of the article.
 - `binder/` — the setup for running the scripts in the browser with Binder.
 
