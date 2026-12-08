@@ -24,7 +24,7 @@ else
 fi
 
 echo "4/5 git: everything committed, then push"
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "There are uncommitted changes: commit first."; exit 1
 fi
 git push -q
