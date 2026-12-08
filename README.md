@@ -49,12 +49,9 @@ running example.
 - Compute and display each model's H-representation (nonredundant
   inequalities and equalities) and V-representation (vertices, i.e., edge
   cases), as a table or in words.
-- Export models for downstream analysis:
-  - **QTest** H-representation (`.txt`) — equalities are eliminated by
-    substitution first, since QTest's format has no way to express `=`.
-  - **multinomineq** H-representation (`A`/`b` CSV pairs) — equalities are
-    kept as two inequality rows instead, preserving the full parameter space.
-  - LaTeX (H- and V-representation).
+- Download the models for data analysis: input files for **QTest**
+  (H- and V-representation) and **multinomineq** (H-representation), an R script
+  that runs the analysis, and LaTeX tables (H- and V-representation).
 - Quantify parsimony: the volume of each model and its largest possible Bayes factor.
 - Plot polytopes and edge cases.
 - Upload/download the full app state as `.xlsx`.
