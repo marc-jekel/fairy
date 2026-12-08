@@ -25,6 +25,9 @@ running example.
 - Reproducing the article: the [Reproduce tab](https://modeling-for-everyone.eu/posts/fairy/#reproduce)
   of the app page has an R script for every figure and table that the fairy produces;
   the scripts are also in the folder [`reproduce/`](reproduce).
+- Run the scripts in the browser, without installing anything:
+  [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/marc-jekel/fairy/HEAD?urlpath=rstudio)
+  — then, in the RStudio terminal: `cd reproduce && Rscript run_all.R`
 
 > 🧚 The app is under active development. Found a bug? [Open an issue](https://github.com/marc-jekel/fairy/issues) or [send an email](mailto:mjekel@uni-koeln.de?subject=bug-report%20fairy%20app).
 > For computationally heavier models, running it locally (see below) is faster
@@ -96,6 +99,7 @@ shiny::runApp("app.R")
   own via RStudio's *New Project > Existing Directory* if you want one).
 - `paper/` — the accepted manuscript and its Online Supplement.
 - `reproduce/` — the R scripts that rebuild the figures and tables of the article.
+- `binder/` — the setup for running the scripts in the browser with Binder.
 
 ## Contributing / bugs
 
