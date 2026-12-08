@@ -1,8 +1,13 @@
 # Modeling Fairy App
 
-A Shiny app for specifying, testing, and exporting probabilistic order-constrained
-models — the kind of linear inequality/equality systems over choice probabilities
-used with tools like [QTest](https://regenwetterlab.web.illinois.edu/qtest/) and
+A Shiny app that codifies verbal hypotheses about multiple proportions as
+order-constrained models: inequality (and equality) constraints on Binomial
+parameters. For each model it gives the H-representation (its nonredundant
+constraints) and the V-representation (its vertices, the edge cases of the
+hypothesis), quantifies parsimony, characterizes the overlap among competing
+models, forms mixtures, and models replication across items, data sets, or labs.
+It writes input files for the order-constrained inference software
+[QTest](https://regenwetterlab.web.illinois.edu/qtest/) and the R package
 [multinomineq](https://www.dwheck.de/software/multinomineq/).
 
 **Live app:** https://modeling-for-everyone.eu/posts/fairy/
@@ -14,7 +19,7 @@ used with tools like [QTest](https://regenwetterlab.web.illinois.edu/qtest/) and
 "Wait, what are you saying, exactly?" A theoretical framework for codifying and
 evaluating verbal hypotheses about proportions. *Psychological Review.*
 The Online Supplement of the accepted article is in the folder [`paper/`](paper).
-The joke-cringeyness example used throughout the app's tutorial is the article's
+The cringyness study used throughout the app's tutorial is the article's
 running example.
 
 **Accompanying work:**
@@ -35,21 +40,22 @@ running example.
 
 ## What it does
 
-- Define one or more models as linear constraints over named probabilities
-  (`p1`, `p2`, ... or custom names), including equalities, shared constraints
-  across models, and repeated/replicated items (joint, substitutable,
-  identical, or averaged).
+- Define one or more models as constraints on probabilities (Binomial
+  parameters, named `p1`, `p2`, ... or with custom names), including equalities
+  and constraints shared across models.
+- Unpack a model to several items, data sets, or labs: identical parameters,
+  joint model, substitutable parameters, or average.
 - Combine models via intersection or mixture, and compare them side by side.
-- Compute and display each model's H-representation (inequality system) and
-  V-representation (vertices), with Aligned/Compact layout and optional
-  per-parameter coloring.
+- Compute and display each model's H-representation (nonredundant
+  inequalities and equalities) and V-representation (vertices, i.e., edge
+  cases), as a table or in words.
 - Export models for downstream analysis:
   - **QTest** H-representation (`.txt`) — equalities are eliminated by
     substitution first, since QTest's format has no way to express `=`.
   - **multinomineq** H-representation (`A`/`b` CSV pairs) — equalities are
     kept as two inequality rows instead, preserving the full parameter space.
   - LaTeX (H- and V-representation).
-- Run parsimony analysis (volume/dimensionality by algorithm) across models.
+- Quantify parsimony: the volume of each model and its largest possible Bayes factor.
 - Plot polytopes and edge cases.
 - Upload/download the full app state as `.xlsx`.
 
@@ -75,7 +81,7 @@ Documentation, openable without R:
 
 - **Overview of all functions** with the constraint syntax and an example for each:
   [HTML](pkg/doc/fairy.html) / [PDF](pkg/doc/fairy.pdf), or `vignette("fairy")` after installing.
-- **Reproducing the paper and its supplement** (the cringeyness study, Tables 1 and 2, and the
+- **Reproducing the paper and its supplement** (the cringyness study, Tables 1 and 2, and the
   Heuristic-Systematic Model case study), entering each model as a constraint string:
   [HTML](pkg/doc/paper-examples.html) / [PDF](pkg/doc/paper-examples.pdf), or `vignette("paper-examples")`.
 - [`pkg/README.md`](pkg/README.md): the list of all functions.
