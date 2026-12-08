@@ -27,7 +27,7 @@ running example.
   the scripts are also in the folder [`reproduce/`](reproduce).
 - Run the scripts in the browser, without installing anything:
   [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/marc-jekel/fairy/HEAD?urlpath=rstudio)
-  — then, in the RStudio terminal: `cd reproduce && Rscript run_all.R`
+  — RStudio opens in the folder `reproduce`; in its Terminal tab, type `Rscript run_all.R`
 
 > 🧚 The app is under active development. Found a bug? [Open an issue](https://github.com/marc-jekel/fairy/issues) or [send an email](mailto:mjekel@uni-koeln.de?subject=bug-report%20fairy%20app).
 > For computationally heavier models, running it locally (see below) is faster

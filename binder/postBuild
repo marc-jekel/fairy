@@ -1,0 +1,10 @@
+#!/bin/bash
+# Run by Binder after the build: RStudio and its terminal start in the folder with the scripts,
+# so that "Source" and "Rscript run_all.R" find the helper files (_models.R, _table_pdf.R).
+mkdir -p ~/.config/rstudio
+cat > ~/.config/rstudio/rstudio-prefs.json <<'JSON'
+{
+  "initial_working_directory": "~/reproduce",
+  "terminal_initial_directory": "current"
+}
+JSON
