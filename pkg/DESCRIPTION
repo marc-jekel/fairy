@@ -16,8 +16,8 @@ Description: Provides tools to formalize verbal hypotheses about proportions
     and V-representation (extreme cases), and derive parsimony (the volume of
     a model) and the largest possible Bayes factor against the unconstrained
     model. Also builds intersections and mixtures of models, builds replication
-    models across labs (identical, joint, substitutable or averaged) and across
-    items (identical, substitutable or averaged), and compares sets of models.
+    models across labs (identical, joint, or substitutable parameters) and
+    across items, and compares sets of models.
     Reproduces the examples
     of Jekel, Regenwetter, Chen, and Line (in press, Psychological Review),
     "Wait, what are you saying, exactly?", and of its online supplement.

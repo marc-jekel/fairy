@@ -44,7 +44,7 @@ running example.
   parameters, named `p1`, `p2`, ... or with custom names), including equalities
   and constraints shared across models.
 - Unpack a model to several items, data sets, or labs: identical parameters,
-  joint model, substitutable parameters, or average.
+  joint model, or substitutable parameters.
 - Combine models via intersection or mixture, and compare them side by side.
 - Compute and display each model's H-representation (nonredundant
   inequalities and equalities) and V-representation (vertices, i.e., edge
