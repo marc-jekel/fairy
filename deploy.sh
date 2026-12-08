@@ -4,8 +4,11 @@
 #   ./deploy.sh --full    additionally the browser smoke test (about 1 minute)
 set -e
 cd "$(dirname "$0")"
-SERVER=root@139.59.214.176
-DIR=/srv/shiny-server/sample-apps/fairy
+# Server and folder come from deploy.local (not in git), e.g.:
+#   SERVER=user@host
+#   DIR=/path/to/the/app/on/the/server
+if [ ! -f deploy.local ]; then echo "deploy.local is missing: create it with SERVER=... and DIR=... (see above)."; exit 1; fi
+. ./deploy.local
 
 echo "1/5 syntax of app.R"
 Rscript -e 'invisible(parse("app.R"))'

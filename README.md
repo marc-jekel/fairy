@@ -2,26 +2,31 @@
 
 A Shiny app for specifying, testing, and exporting probabilistic order-constrained
 models — the kind of linear inequality/equality systems over choice probabilities
-used with tools like [QTest](https://www.dwheck.de/software/multinomineq/) and
-[multinomineq](https://github.com/danheck/multinomineq).
+used with tools like [QTest](https://regenwetterlab.web.illinois.edu/qtest/) and
+[multinomineq](https://www.dwheck.de/software/multinomineq/).
 
 **Live app:** https://modeling-for-everyone.eu/posts/fairy/
 (embeds the app directly from https://fairy.decision-research.de/)
 
 **Authors:** Marc Jekel, Michel Regenwetter, Meichai Chen, Emily N. Line
 
+**Article:** Jekel, M., Regenwetter, M., Chen, M., & Line, E. N. (in press).
+"Wait, what are you saying, exactly?" A theoretical framework for codifying and
+evaluating verbal hypotheses about proportions. *Psychological Review.*
+The accepted manuscript and its Online Supplement are in the folder [`paper/`](paper).
+The joke-cringeyness example used throughout the app's tutorial is the article's
+running example.
+
 **Accompanying work:**
-- Unpublished working paper: *"Wait, what are you saying, exactly?" A
-  Theoretical Framework for Codifying and Evaluating Verbal Hypotheses about
-  Proportions* — the joke-cringeyness example used throughout the app's
-  tutorial (see below) is this paper's own running example.
 - Tutorial: the [live-app page above](https://modeling-for-everyone.eu/posts/fairy/)
   is also the full write-up, walking through H-/V-representations, QTest,
   and how to use the app on that same example, alongside the embedded app
   itself.
-- Materials (H-/V-representations for all models in the paper): [OSF](https://osf.io/8579g/?view_only=87c168ad76254002b3c9f5804b9aa749)
+- Reproducing the article: the [Reproduce tab](https://modeling-for-everyone.eu/posts/fairy/#reproduce)
+  of the app page has an R script for every figure and table that the fairy produces;
+  the scripts are also in the folder [`reproduce/`](reproduce).
 
-> 🧚 The app is under active development. Found a bug? [Report it here](mailto:mjekel@uni-koeln.de?subject=bug-report%20fairy%20app).
+> 🧚 The app is under active development. Found a bug? [Open an issue](https://github.com/marc-jekel/fairy/issues) or [send an email](mailto:mjekel@uni-koeln.de?subject=bug-report%20fairy%20app).
 > For computationally heavier models, running it locally (see below) is faster
 > than the hosted version.
 
@@ -52,8 +57,7 @@ reproducible analyses. It lives in the folder [`pkg/`](pkg) of this repository:
 
 ```r
 # install.packages("remotes")
-download.file("https://anonymous.4open.science/api/repo/fairy-B0F2/zip", "fairy.zip", mode = "wb")   # zip of the anonymized repository (review)
-remotes::install_local("fairy.zip", subdir = "pkg", upgrade = "always", build_vignettes = TRUE)
+remotes::install_github("marc-jekel/fairy", subdir = "pkg", build_vignettes = TRUE)
 library(fairy)
 
 fairy_constraints("p1 > p2 > p3")   # H-representation as readable constraints
@@ -90,8 +94,8 @@ shiny::runApp("app.R")
   reproduced from the paper.
 - `fairy.Rproj` — RStudio project file (not tracked in git — generate your
   own via RStudio's *New Project > Existing Directory* if you want one).
-- `rsconnect/` — local shinyapps.io deployment metadata (created by
-  `rsconnect::deployApp()`); not tracked in git, account/machine-specific.
+- `paper/` — the accepted manuscript and its Online Supplement.
+- `reproduce/` — the R scripts that rebuild the figures and tables of the article.
 
 ## Contributing / bugs
 
@@ -107,4 +111,4 @@ are very welcome — email mjekel@uni-koeln.de or open an issue on this repo.
 
 ## Publishing
 
-`./deploy.sh` checks the syntax, runs the helper tests, pushes to git, uploads `app.R` to the server, restarts it and compares the md5. `./deploy.sh --full` also runs the browser smoke test in `tests/smoke.R` (about a minute); it is only run on request. The smoke test alone: `NOT_CRAN=true Rscript -e 'testthat::test_file("tests/smoke.R")'`.
+`./deploy.sh` reads the server and folder from a local file `deploy.local` (not in git), checks the syntax, runs the helper tests, pushes to git, uploads `app.R` to the server, restarts it and compares the md5. `./deploy.sh --full` also runs the browser smoke test in `tests/smoke.R` (about a minute); it is only run on request. The smoke test alone: `NOT_CRAN=true Rscript -e 'testthat::test_file("tests/smoke.R")'`.

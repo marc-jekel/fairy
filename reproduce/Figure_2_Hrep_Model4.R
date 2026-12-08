@@ -1,6 +1,6 @@
 # Reproduces Figure 2 of the paper: the fairy's minimal description (H-representation) of Model 4.
 #
-# Needs the R package fairy (https://anonymous.4open.science/r/fairy-B0F2/, folder pkg).
+# Needs the R package fairy (https://github.com/marc-jekel/fairy, folder pkg).
 # Run:  Rscript Figure_2_Hrep_Model4.R      (writes Figure_2_Hrep_Model4.pdf next to the script)
 
 library(fairy)
