@@ -4,7 +4,7 @@
 
 The package implements the framework described in:
 
-> Jekel, M., Regenwetter, M., Chen, M., & Line, E. N. (in preparation). *"Wait, what are you saying, exactly?" A Theoretical Framework for Codifying and Evaluating Verbal Hypotheses about Proportions.*
+> Jekel, M., Regenwetter, M., Chen, M., & Line, E. N. (in press). *"Wait, what are you saying, exactly?" A Theoretical Framework for Codifying and Evaluating Verbal Hypotheses about Proportions.* Psychological Review.
 
 and it reproduces the examples of that paper and of its online supplement (see the vignette). A companion Shiny app, "the mathematics fairy", is at <https://modeling-for-everyone.eu/posts/fairy/>.
 
@@ -32,7 +32,7 @@ A verbal hypothesis about proportions, "category A is more common than B, which 
 ## Documentation
 
 - **Overview of all functions:** `vignette("fairy")` ([HTML](doc/fairy.html), [PDF](doc/fairy.pdf)), with the idea behind the package, the constraint syntax and every function with a short example.
-- **Reproducing the papers:** `vignette("paper-examples")` ([HTML](doc/paper-examples.html), [PDF](doc/paper-examples.pdf)).
+- **Reproducing the paper:** `vignette("paper-examples")` ([HTML](doc/paper-examples.html), [PDF](doc/paper-examples.pdf)).
 - **Help pages:** `help(package = "fairy")`, or `?fairy_volume` for a single function.
 
 ## Functions

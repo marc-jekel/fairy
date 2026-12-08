@@ -21,8 +21,8 @@ for (f in c("fairy_volume", "fairy_max_bf", "fairy_info", "fairy_compare", "fair
 ```
 
 This vignette walks through the examples of Jekel, Regenwetter, Chen, and Line
-(in preparation), *"Wait, what are you saying, exactly?" A theoretical framework
-for codifying and evaluating verbal hypotheses about proportions*, and of its
+(in press), *"Wait, what are you saying, exactly?" A theoretical framework
+for codifying and evaluating verbal hypotheses about proportions*, Psychological Review, and of its
 online supplement, one step at a time, with the code that produces each table
 and number. Every number quoted from the paper is also checked by the
 package's tests (`tests/testthat/test-paper-*.R`).

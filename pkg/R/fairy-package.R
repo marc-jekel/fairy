@@ -3,7 +3,7 @@
 #' Turn verbal hypotheses about proportions into order-constrained models,
 #' list their extreme cases and boundary constraints, measure their
 #' parsimony, and compare them. The functions mirror the steps of the
-#' mathematics fairy in Jekel, Regenwetter, Chen, and Line (in preparation).
+#' mathematics fairy in Jekel, Regenwetter, Chen, and Line (in press, Psychological Review).
 #'
 #' @section Main functions:
 #' * [fairy_h()], [fairy_v()], [fairy_from_vertices()], [fairy_vertices()], [fairy_words()]: the
